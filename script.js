@@ -15,10 +15,12 @@ const bagTotalCount = document.getElementById("bagTotalCount");
 const bagEnquire = document.getElementById("bagEnquire");
 const clearBagBtn = document.getElementById("clearBag");
 const enquiryForm = document.getElementById("enquiryForm");
+const FIREBASE_SDK_VERSION = "13.4.0";
 const formStatus = document.getElementById("formStatus");
 const selectedBagBox = document.getElementById("selectedBagBox");
 const selectedBagList = document.getElementById("selectedBagList");
 const emailLink = document.getElementById("emailLink");
+const authNavLink = document.getElementById("authNavLink");
 const menuToggle = document.querySelector(".menu-toggle");
 const nav = document.querySelector(".main-nav");
 const themeToggle = document.getElementById("themeToggle");
@@ -56,6 +58,52 @@ function getSupabaseConfig() {
     Boolean(anonKey) &&
     anonKey !== "YOUR_SUPABASE_ANON_KEY";
   return valid ? { url, anonKey } : null;
+}
+
+function getFirebaseConfig() {
+  const cfg = window.TAPNRATE_FIREBASE_CONFIG || {};
+  const apiKey = typeof cfg.apiKey === "string" ? cfg.apiKey.trim() : "";
+  const authDomain = typeof cfg.authDomain === "string" ? cfg.authDomain.trim() : "";
+  const projectId = typeof cfg.projectId === "string" ? cfg.projectId.trim() : "";
+  const appId = typeof cfg.appId === "string" ? cfg.appId.trim() : "";
+  const storageBucket = typeof cfg.storageBucket === "string" ? cfg.storageBucket.trim() : "";
+  const messagingSenderId = typeof cfg.messagingSenderId === "string" ? cfg.messagingSenderId.trim() : "";
+
+  const isPlaceholder = val => !val || val.startsWith("YOUR_");
+  if (isPlaceholder(apiKey) || isPlaceholder(authDomain) || isPlaceholder(projectId) || isPlaceholder(appId)) {
+    return null;
+  }
+  return { apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId };
+}
+
+let firebaseRuntimePromise = null;
+let currentFirebaseUser = null;
+
+async function loadFirebaseRuntime() {
+  const cfg = getFirebaseConfig();
+  if (!cfg) return null;
+  if (window.location && window.location.protocol === "file:") {
+    throw Object.assign(new Error("HTTP origin required"), { code: "app/file-protocol" });
+  }
+  if (firebaseRuntimePromise) return firebaseRuntimePromise;
+
+  firebaseRuntimePromise = (async () => {
+    const base = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
+    const [appMod, authMod, dbMod] = await Promise.all([
+      import(`${base}/firebase-app.js`),
+      import(`${base}/firebase-auth.js`),
+      import(`${base}/firebase-firestore.js`)
+    ]);
+    const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(cfg);
+    const auth = authMod.getAuth(app);
+    const db = dbMod.getFirestore(app);
+    return { app, auth, db, authMod, dbMod };
+  })().catch(error => {
+    firebaseRuntimePromise = null;
+    throw error;
+  });
+
+  return firebaseRuntimePromise;
 }
 
 function getSupabaseHeaders(anonKey, extra = {}) {
@@ -228,8 +276,50 @@ function getProductVisualHtml(visualKey) {
   return visuals[visualKey] || visuals.custom;
 }
 
-async function loadSupabaseProducts() {
+function renderProductCards(rows) {
+  if (!productGrid || !Array.isArray(rows) || !rows.length) return false;
+  productGrid.innerHTML = rows.map(row => {
+    const safeName = escapeHtml(row.name || "");
+    const safeKicker = escapeHtml(row.kicker || "");
+    const safeDesc = escapeHtml(row.description || "");
+    const featuredClass = row.is_featured ? " featured-product" : "";
+    return `
+      <article class="product-card${featuredClass}">
+        ${getProductVisualHtml(row.visual_key)}
+        <div class="product-info">
+          <div class="product-kicker">${safeKicker}</div>
+          <h2>${safeName}</h2>
+          <p>${safeDesc}</p>
+          <div class="product-actions">
+            <button class="button button-dark add-cart" type="button" data-product="${safeName}">Add to cart</button>
+            <button class="button button-outline buy-now" type="button" data-product="${safeName}">Buy now <span aria-hidden="true">↗</span></button>
+          </div>
+        </div>
+      </article>`;
+  }).join("");
+  return true;
+}
+
+async function loadProductsCatalog() {
   if (!productGrid) return;
+
+  if (getFirebaseConfig()) {
+    try {
+      const runtime = await loadFirebaseRuntime();
+      if (runtime) {
+        const { db, dbMod } = runtime;
+        const q = dbMod.query(dbMod.collection(db, "products"), dbMod.where("is_active", "==", true));
+        const snap = await dbMod.getDocs(q);
+        const rows = [];
+        snap.forEach(docSnap => rows.push(docSnap.data()));
+        rows.sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+        if (renderProductCards(rows)) return;
+      }
+    } catch {
+      // Fall through to Supabase/static catalog if Firestore is not seeded or offline.
+    }
+  }
+
   const supabase = getSupabaseConfig();
   if (!supabase) return;
 
@@ -242,29 +332,9 @@ async function loadSupabaseProducts() {
     );
     if (!response.ok) return;
     const rows = await response.json();
-    if (!Array.isArray(rows) || !rows.length) return;
-
-    productGrid.innerHTML = rows.map(row => {
-      const safeName = escapeHtml(row.name || "");
-      const safeKicker = escapeHtml(row.kicker || "");
-      const safeDesc = escapeHtml(row.description || "");
-      const featuredClass = row.is_featured ? " featured-product" : "";
-      return `
-        <article class="product-card${featuredClass}">
-          ${getProductVisualHtml(row.visual_key)}
-          <div class="product-info">
-            <div class="product-kicker">${safeKicker}</div>
-            <h2>${safeName}</h2>
-            <p>${safeDesc}</p>
-            <div class="product-actions">
-              <button class="button button-dark add-cart" type="button" data-product="${safeName}">Add to cart</button>
-              <button class="button button-outline buy-now" type="button" data-product="${safeName}">Buy now <span aria-hidden="true">↗</span></button>
-            </div>
-          </div>
-        </article>`;
-    }).join("");
+    renderProductCards(rows);
   } catch {
-    // Keep static fallback catalog if Supabase is unreachable.
+    // Keep static fallback catalog if remote database is unreachable.
   }
 }
 
@@ -296,7 +366,7 @@ if (productGrid) {
     }
   });
 
-  loadSupabaseProducts();
+  loadProductsCatalog();
 }
 
 // Bag Page Actions
@@ -376,13 +446,17 @@ function renderSelectedBagSummary() {
     .join("");
 }
 
-function setFormStatus(message, type = "") {
-  if (!formStatus) return;
-  formStatus.textContent = message;
-  formStatus.classList.remove("is-error", "is-success");
+function setStatusElement(targetEl, message, type = "") {
+  if (!targetEl) return;
+  targetEl.textContent = message;
+  targetEl.classList.remove("is-error", "is-success");
   if (type) {
-    formStatus.classList.add(type === "error" ? "is-error" : "is-success");
+    targetEl.classList.add(type === "error" ? "is-error" : "is-success");
   }
+}
+
+function setFormStatus(message, type = "") {
+  setStatusElement(formStatus, message, type);
 }
 
 function prefillContactForm() {
@@ -406,6 +480,20 @@ function prefillContactForm() {
       select.value = "Selected items from bag";
     }
   }
+}
+
+async function submitEnquiryToFirestore(payload) {
+  const runtime = await loadFirebaseRuntime();
+  if (!runtime) return { handled: false };
+  const { auth, db, dbMod } = runtime;
+  const user = currentFirebaseUser || auth.currentUser;
+  await dbMod.addDoc(dbMod.collection(db, "enquiries"), {
+    ...payload,
+    uid: user ? user.uid : null,
+    status: "new",
+    createdAt: dbMod.serverTimestamp()
+  });
+  return { handled: true };
 }
 
 async function submitEnquiryToSupabase(payload) {
@@ -460,9 +548,18 @@ if (enquiryForm) {
 
     const params = new URLSearchParams(window.location.search);
     const attachedItems = cart.map(item => ({ name: item.name, qty: item.qty }));
+    const payload = {
+      customer_name: name,
+      customer_email: email,
+      interest,
+      selected_items: attachedItems,
+      message: message || null,
+      source_page: params.get("from") === "bag" ? "bag" : "contact"
+    };
+    const hasFirebase = Boolean(getFirebaseConfig());
     const supabase = getSupabaseConfig();
 
-    if (supabase) {
+    if (hasFirebase || supabase) {
       if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.textContent = "Sending enquiry...";
@@ -470,39 +567,40 @@ if (enquiryForm) {
       setFormStatus("Submitting your enquiry...");
 
       try {
-        await submitEnquiryToSupabase({
-          customer_name: name,
-          customer_email: email,
-          interest,
-          selected_items: attachedItems,
-          message: message || null,
-          source_page: params.get("from") === "bag" ? "bag" : "contact"
-        });
-
-        enquiryForm.reset();
-        if (attachedItems.length) {
-          cart = [];
-          saveCart();
-          syncCartUI();
+        let result = { handled: false };
+        if (hasFirebase) {
+          result = await submitEnquiryToFirestore(payload);
+        } else if (supabase) {
+          result = await submitEnquiryToSupabase(payload);
         }
-        setFormStatus("Thank you! Your enquiry has been saved and we will get back to you soon.", "success");
+
+        if (result.handled) {
+          enquiryForm.reset();
+          if (attachedItems.length) {
+            cart = [];
+            saveCart();
+            syncCartUI();
+          }
+          setFormStatus("Thank you! Your enquiry has been saved and we will get back to you soon.", "success");
+          return;
+        }
       } catch {
         const fallbackHint = isConfiguredEmail()
           ? ` You can also email us directly at ${SITE_EMAIL.trim()}.`
           : "";
         setFormStatus(`Could not send your enquiry right now. Please try again.${fallbackHint}`, "error");
+        return;
       } finally {
         if (submitBtn) {
           submitBtn.disabled = false;
           submitBtn.innerHTML = defaultBtnHtml;
         }
       }
-      return;
     }
 
     if (!isConfiguredEmail()) {
       setFormStatus(
-        "Configure Supabase credentials in supabase-config.js (or replace YOUR_EMAIL@example.com in script.js) to send enquiries.",
+        "Configure Firebase credentials in firebase-config.js (or Supabase in supabase-config.js) to send enquiries.",
         "error"
       );
       return;
@@ -1046,3 +1144,465 @@ function initExplodedCard() {
 
 initExplodedCard();
 syncCartUI();
+
+// Firebase Authentication & Cloud Firestore Account Flow (login.html, signup.html & header sync)
+function formatFirebaseAuthError(error) {
+  const code = error && typeof error.code === "string" ? error.code : "";
+  const map = {
+    "app/file-protocol": "Firebase Authentication requires an http:// or https:// server (not a local file:// URL).",
+    "auth/invalid-email": "Please enter a valid email address.",
+    "auth/user-disabled": "This account has been disabled. Please contact support.",
+    "auth/user-not-found": "Incorrect email or password.",
+    "auth/wrong-password": "Incorrect email or password.",
+    "auth/invalid-credential": "Incorrect email or password.",
+    "auth/email-already-in-use": "An account with this email already exists. Try signing in instead.",
+    "auth/weak-password": "Password must be at least 6 characters long.",
+    "auth/too-many-requests": "Too many attempts. Please wait a moment and try again.",
+    "auth/popup-closed-by-user": "Google sign-in was closed before completion.",
+    "auth/popup-blocked": "Popup was blocked by your browser. Please allow popups or sign in with email.",
+    "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase Authentication.",
+    "auth/unauthorized-domain": "This domain is not added under Firebase Authentication Authorized Domains.",
+    "auth/network-request-failed": "Network error connecting to Firebase. Please check your connection."
+  };
+  return map[code] || "Could not complete authentication. Please verify your details and try again.";
+}
+
+function getSafeRedirectTarget() {
+  const params = new URLSearchParams(window.location.search);
+  const next = (params.get("next") || "").trim();
+  const allowedPages = new Set([
+    "index.html",
+    "products.html",
+    "how-it-works.html",
+    "benefits.html",
+    "about.html",
+    "contact.html",
+    "bag.html"
+  ]);
+  return allowedPages.has(next) ? next : "";
+}
+
+function updateHeaderAuthUI(user) {
+  currentFirebaseUser = user || null;
+  if (authNavLink) {
+    if (user) {
+      const display = (user.displayName || "").trim();
+      const firstName = display ? display.split(/\s+/)[0] : "";
+      authNavLink.textContent = firstName ? firstName.slice(0, 14) : "Account";
+      authNavLink.href = "login.html";
+      authNavLink.classList.add("is-signed-in");
+      authNavLink.setAttribute("aria-label", `Signed in as ${user.email || "user"}, open account`);
+    } else {
+      const onSignup = Boolean(document.getElementById("signupForm"));
+      authNavLink.textContent = onSignup ? "Sign up" : "Sign in";
+      authNavLink.href = onSignup ? "signup.html" : "login.html";
+      authNavLink.classList.remove("is-signed-in");
+      authNavLink.removeAttribute("aria-label");
+    }
+  }
+
+  if (user && enquiryForm) {
+    if (enquiryForm.elements.name && !enquiryForm.elements.name.value.trim() && user.displayName) {
+      enquiryForm.elements.name.value = user.displayName;
+    }
+    if (enquiryForm.elements.email && !enquiryForm.elements.email.value.trim() && user.email) {
+      enquiryForm.elements.email.value = user.email;
+    }
+  }
+}
+
+async function initFirebaseAuthAndAccount() {
+  const loginForm = document.getElementById("loginForm");
+  const signupForm = document.getElementById("signupForm");
+  const authForm = loginForm || signupForm;
+  const authAccountView = document.getElementById("authAccountView");
+  const authStatus = document.getElementById("authStatus");
+  const authConfigNotice = document.getElementById("authConfigNotice");
+  const googleAuthBtn = document.getElementById("googleAuthBtn");
+  const forgotPasswordBtn = document.getElementById("forgotPasswordBtn");
+  const accountGreeting = document.getElementById("accountGreeting");
+  const accountEmail = document.getElementById("accountEmail");
+  const accountBusiness = document.getElementById("accountBusiness");
+  const accountProfileForm = document.getElementById("accountProfileForm");
+  const accountStatus = document.getElementById("accountStatus");
+  const accountEnquiryList = document.getElementById("accountEnquiryList");
+  const signOutBtn = document.getElementById("signOutBtn");
+
+  // Bind accessible Show/Hide password toggles regardless of Firebase config state.
+  document.querySelectorAll(".password-toggle").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const wrapper = btn.closest(".password-field");
+      const input = wrapper ? wrapper.querySelector("input") : null;
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.textContent = show ? "Hide" : "Show";
+      btn.setAttribute("aria-pressed", String(show));
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    });
+  });
+
+  const hasConfig = Boolean(getFirebaseConfig());
+  if (authConfigNotice) {
+    authConfigNotice.hidden = hasConfig;
+  }
+
+  function setButtonBusy(btn, busy, busyLabel, defaultHtml) {
+    if (!btn) return;
+    btn.disabled = busy;
+    if (busy) {
+      btn.textContent = busyLabel;
+    } else {
+      btn.innerHTML = defaultHtml;
+    }
+  }
+
+  async function ensureUserProfile(runtime, user, extra = {}, forceUpdate = false) {
+    const { db, dbMod } = runtime;
+    const userRef = dbMod.doc(db, "users", user.uid);
+    const snap = await dbMod.getDoc(userRef);
+
+    const existing = snap.exists() ? snap.data() : null;
+    const fullName = String(
+      extra.fullName !== undefined ? extra.fullName : (existing && existing.fullName) || user.displayName || ""
+    ).trim().slice(0, 120);
+    const businessName = String(
+      extra.businessName !== undefined ? extra.businessName : (existing && existing.businessName) || ""
+    ).trim().slice(0, 120);
+
+    if (!snap.exists()) {
+      const docData = {
+        uid: user.uid,
+        fullName,
+        businessName,
+        email: user.email || "",
+        provider: extra.provider || "password",
+        createdAt: dbMod.serverTimestamp(),
+        updatedAt: dbMod.serverTimestamp()
+      };
+      await dbMod.setDoc(userRef, docData);
+      return docData;
+    }
+
+    if (forceUpdate) {
+      await dbMod.updateDoc(userRef, {
+        fullName,
+        businessName,
+        email: user.email || existing.email || "",
+        updatedAt: dbMod.serverTimestamp()
+      });
+      return { ...existing, fullName, businessName };
+    }
+
+    return existing;
+  }
+
+  async function renderAccountEnquiries(runtime, uid) {
+    if (!accountEnquiryList) return;
+    try {
+      const { db, dbMod } = runtime;
+      const q = dbMod.query(
+        dbMod.collection(db, "enquiries"),
+        dbMod.where("uid", "==", uid),
+        dbMod.limit(20)
+      );
+      const snap = await dbMod.getDocs(q);
+      const items = [];
+      snap.forEach(docSnap => items.push(docSnap.data()));
+
+      items.sort((a, b) => {
+        const ta = a.createdAt && typeof a.createdAt.toMillis === "function" ? a.createdAt.toMillis() : 0;
+        const tb = b.createdAt && typeof b.createdAt.toMillis === "function" ? b.createdAt.toMillis() : 0;
+        return tb - ta;
+      });
+
+      if (!items.length) {
+        accountEnquiryList.innerHTML = `<li class="account-empty">No enquiries recorded on this account yet.</li>`;
+        return;
+      }
+
+      accountEnquiryList.innerHTML = items.slice(0, 5).map(item => {
+        const interest = escapeHtml(item.interest || "Product enquiry");
+        const status = escapeHtml(item.status || "new");
+        const count = Array.isArray(item.selected_items) ? item.selected_items.length : 0;
+        const meta = count ? `${count} selected ${count === 1 ? "item" : "items"}` : "Direct enquiry";
+        return `
+          <li class="account-enquiry-item">
+            <div class="account-enquiry-top">
+              <strong>${interest}</strong>
+              <span>${status}</span>
+            </div>
+            <small>${escapeHtml(meta)}${item.message ? ` — ${escapeHtml(String(item.message).slice(0, 90))}` : ""}</small>
+          </li>`;
+      }).join("");
+    } catch {
+      accountEnquiryList.innerHTML = `<li class="account-empty">Could not load enquiries right now.</li>`;
+    }
+  }
+
+  async function renderSignedInView(runtime, user) {
+    if (!authForm || !authAccountView) return;
+    authForm.hidden = true;
+    authAccountView.hidden = false;
+
+    if (accountEmail) accountEmail.textContent = user.email || "—";
+    let profile = null;
+    try {
+      profile = await ensureUserProfile(runtime, user, {}, false);
+    } catch {
+      // Allow UI to still render from Firebase Auth user if Firestore rules block profile read.
+    }
+
+    const displayName = (profile && profile.fullName) || user.displayName || "";
+    const business = (profile && profile.businessName) || "";
+    if (accountGreeting) {
+      accountGreeting.textContent = displayName ? `Welcome, ${displayName}.` : "Your Tap~N~Rate account.";
+    }
+    if (accountBusiness) {
+      accountBusiness.textContent = business || "Not set";
+    }
+    if (accountProfileForm) {
+      if (accountProfileForm.elements.fullName) accountProfileForm.elements.fullName.value = displayName;
+      if (accountProfileForm.elements.businessName) accountProfileForm.elements.businessName.value = business;
+    }
+
+    renderAccountEnquiries(runtime, user.uid);
+  }
+
+  async function requireReadyRuntime() {
+    if (!getFirebaseConfig()) {
+      setStatusElement(
+        authStatus,
+        "Configure your Firebase project keys in firebase-config.js before signing in.",
+        "error"
+      );
+      return null;
+    }
+    try {
+      return await loadFirebaseRuntime();
+    } catch (error) {
+      setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
+      return null;
+    }
+  }
+
+  if (loginForm) {
+    const submitBtn = loginForm.querySelector('button[type="submit"]');
+    const defaultBtnHtml = submitBtn ? submitBtn.innerHTML : "Sign in";
+
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const email = String(data.get("email") || "").trim();
+      const password = String(data.get("password") || "");
+
+      if (!email || !email.includes("@")) {
+        setStatusElement(authStatus, "Please enter a valid email address.", "error");
+        loginForm.elements.email.focus();
+        return;
+      }
+      if (!password || password.length < 6) {
+        setStatusElement(authStatus, "Please enter your password (at least 6 characters).", "error");
+        loginForm.elements.password.focus();
+        return;
+      }
+
+      const runtime = await requireReadyRuntime();
+      if (!runtime) return;
+
+      setButtonBusy(submitBtn, true, "Signing in...", defaultBtnHtml);
+      setStatusElement(authStatus, "Signing you in...");
+      try {
+        const cred = await runtime.authMod.signInWithEmailAndPassword(runtime.auth, email, password);
+        await ensureUserProfile(runtime, cred.user, { provider: "password" }, false).catch(() => {});
+        const nextUrl = getSafeRedirectTarget();
+        if (nextUrl) {
+          window.location.href = nextUrl;
+          return;
+        }
+        setStatusElement(authStatus, "Signed in successfully.", "success");
+      } catch (error) {
+        setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
+      } finally {
+        setButtonBusy(submitBtn, false, "", defaultBtnHtml);
+      }
+    });
+  }
+
+  if (signupForm) {
+    const submitBtn = signupForm.querySelector('button[type="submit"]');
+    const defaultBtnHtml = submitBtn ? submitBtn.innerHTML : "Create account";
+
+    signupForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const fullName = String(data.get("fullName") || "").trim();
+      const businessName = String(data.get("businessName") || "").trim();
+      const email = String(data.get("email") || "").trim();
+      const password = String(data.get("password") || "");
+      const confirmPassword = String(data.get("confirmPassword") || "");
+
+      if (!fullName) {
+        setStatusElement(authStatus, "Please enter your full name.", "error");
+        signupForm.elements.fullName.focus();
+        return;
+      }
+      if (!email || !email.includes("@")) {
+        setStatusElement(authStatus, "Please enter a valid email address.", "error");
+        signupForm.elements.email.focus();
+        return;
+      }
+      if (password.length < 6) {
+        setStatusElement(authStatus, "Password must be at least 6 characters long.", "error");
+        signupForm.elements.password.focus();
+        return;
+      }
+      if (password !== confirmPassword) {
+        setStatusElement(authStatus, "Passwords do not match.", "error");
+        signupForm.elements.confirmPassword.focus();
+        return;
+      }
+
+      const runtime = await requireReadyRuntime();
+      if (!runtime) return;
+
+      setButtonBusy(submitBtn, true, "Creating account...", defaultBtnHtml);
+      setStatusElement(authStatus, "Creating your Tap~N~Rate account...");
+      try {
+        const cred = await runtime.authMod.createUserWithEmailAndPassword(runtime.auth, email, password);
+        await runtime.authMod.updateProfile(cred.user, { displayName: fullName });
+        await ensureUserProfile(
+          runtime,
+          cred.user,
+          { fullName, businessName, provider: "password" },
+          false
+        ).catch(() => {});
+        const nextUrl = getSafeRedirectTarget();
+        if (nextUrl) {
+          window.location.href = nextUrl;
+          return;
+        }
+        setStatusElement(authStatus, "Account created! You are now signed in.", "success");
+      } catch (error) {
+        setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
+      } finally {
+        setButtonBusy(submitBtn, false, "", defaultBtnHtml);
+      }
+    });
+  }
+
+  if (googleAuthBtn) {
+    const defaultGoogleHtml = googleAuthBtn.innerHTML;
+    googleAuthBtn.addEventListener("click", async () => {
+      const runtime = await requireReadyRuntime();
+      if (!runtime) return;
+
+      setButtonBusy(googleAuthBtn, true, "Connecting to Google...", defaultGoogleHtml);
+      setStatusElement(authStatus, "Opening Google sign-in...");
+      try {
+        const provider = new runtime.authMod.GoogleAuthProvider();
+        const cred = await runtime.authMod.signInWithPopup(runtime.auth, provider);
+        await ensureUserProfile(runtime, cred.user, { provider: "google" }, false).catch(() => {});
+        const nextUrl = getSafeRedirectTarget();
+        if (nextUrl) {
+          window.location.href = nextUrl;
+          return;
+        }
+        setStatusElement(authStatus, "Signed in with Google.", "success");
+      } catch (error) {
+        setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
+      } finally {
+        setButtonBusy(googleAuthBtn, false, "", defaultGoogleHtml);
+      }
+    });
+  }
+
+  if (forgotPasswordBtn && loginForm) {
+    forgotPasswordBtn.addEventListener("click", async () => {
+      const email = String(loginForm.elements.email ? loginForm.elements.email.value : "").trim();
+      if (!email || !email.includes("@")) {
+        setStatusElement(authStatus, "Enter your email address above first to receive a reset link.", "error");
+        if (loginForm.elements.email) loginForm.elements.email.focus();
+        return;
+      }
+      const runtime = await requireReadyRuntime();
+      if (!runtime) return;
+
+      setStatusElement(authStatus, "Sending password reset email...");
+      try {
+        await runtime.authMod.sendPasswordResetEmail(runtime.auth, email);
+        setStatusElement(authStatus, `Password reset link sent to ${email}.`, "success");
+      } catch (error) {
+        setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
+      }
+    });
+  }
+
+  if (accountProfileForm) {
+    const saveBtn = accountProfileForm.querySelector('button[type="submit"]');
+    const defaultSaveHtml = saveBtn ? saveBtn.innerHTML : "Save profile";
+
+    accountProfileForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!currentFirebaseUser) return;
+      const data = new FormData(event.currentTarget);
+      const fullName = String(data.get("fullName") || "").trim();
+      const businessName = String(data.get("businessName") || "").trim();
+
+      if (!fullName) {
+        setStatusElement(accountStatus, "Please enter your full name.", "error");
+        accountProfileForm.elements.fullName.focus();
+        return;
+      }
+
+      const runtime = await loadFirebaseRuntime().catch(() => null);
+      if (!runtime) return;
+
+      setButtonBusy(saveBtn, true, "Saving...", defaultSaveHtml);
+      try {
+        await runtime.authMod.updateProfile(currentFirebaseUser, { displayName: fullName });
+        await ensureUserProfile(runtime, currentFirebaseUser, { fullName, businessName }, true);
+        if (accountGreeting) accountGreeting.textContent = `Welcome, ${fullName}.`;
+        if (accountBusiness) accountBusiness.textContent = businessName || "Not set";
+        updateHeaderAuthUI(currentFirebaseUser);
+        setStatusElement(accountStatus, "Profile saved to Cloud Firestore.", "success");
+      } catch {
+        setStatusElement(accountStatus, "Could not save profile right now. Please try again.", "error");
+      } finally {
+        setButtonBusy(saveBtn, false, "", defaultSaveHtml);
+      }
+    });
+  }
+
+  if (signOutBtn) {
+    signOutBtn.addEventListener("click", async () => {
+      const runtime = await loadFirebaseRuntime().catch(() => null);
+      if (!runtime) return;
+      await runtime.authMod.signOut(runtime.auth);
+      setStatusElement(authStatus, "You have been signed out.", "success");
+    });
+  }
+
+  if (hasConfig && !(window.location && window.location.protocol === "file:")) {
+    loadFirebaseRuntime()
+      .then(runtime => {
+        if (!runtime) return;
+        runtime.authMod.onAuthStateChanged(runtime.auth, user => {
+          updateHeaderAuthUI(user);
+          if (authForm && authAccountView) {
+            if (user) {
+              renderSignedInView(runtime, user);
+            } else {
+              authForm.hidden = false;
+              authAccountView.hidden = true;
+            }
+          }
+        });
+      })
+      .catch(() => {
+        // Keep page functional even if Firebase CDN cannot be reached offline.
+      });
+  }
+}
+
+initFirebaseAuthAndAccount();
