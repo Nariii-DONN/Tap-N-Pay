@@ -1,5 +1,5 @@
 // Tap~N~Rate site settings — update SITE_EMAIL fallback & supabase-config.js before publishing.
-const SITE_EMAIL = "YOUR_EMAIL@example.com"; // Fallback enquiry email when Supabase is not configured.
+const SITE_EMAIL = "tapnpay.official@gmail.com"; // Fallback enquiry email when Supabase is not configured.
 const CART_STORAGE_KEY = "tapnrate-cart";
 const THEME_STORAGE_KEY = "tapnrate-theme";
 
