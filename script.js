@@ -613,11 +613,14 @@ window.addEventListener("storage", event => {
   }
 });
 
-// Home Page: Smooth Automatic Scroll-Driven Exploded NFC Card Animation
+// Home Page: Smooth Scroll-Driven Exploded NFC Card + Full 360° 3D Mouse & Touch Orbit
 function initExplodedCard() {
   const section = document.getElementById("cardAnatomy");
   const sticky = document.getElementById("explodeSticky");
   const stage = document.getElementById("explodeStage");
+  const stack = document.getElementById("explodeStack");
+  const orbitPad = document.getElementById("explodeOrbitPad");
+  const resetBtn = document.getElementById("explodeReset");
   const badge = document.getElementById("explodeBadge");
   const scrollHint = document.getElementById("explodeScrollHint");
   const activeLayerDesc = document.getElementById("activeLayerDesc");
@@ -625,15 +628,121 @@ function initExplodedCard() {
   if (!section || !sticky || !stage) return;
 
   const reducedMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-  const hoverQuery = window.matchMedia ? window.matchMedia("(hover: hover)") : null;
+  const isReducedMotion = () => Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+  const DEG2RAD = Math.PI / 180;
+
+  function qNorm(q) {
+    const len = Math.hypot(q[0], q[1], q[2], q[3]);
+    return len > 1e-8 ? [q[0] / len, q[1] / len, q[2] / len, q[3] / len] : [0, 0, 0, 1];
+  }
+
+  function qMul(a, b) {
+    return [
+      a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+      a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+      a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+    ];
+  }
+
+  function qAxis(ax, ay, az, rad) {
+    const half = rad * 0.5;
+    const s = Math.sin(half);
+    return [ax * s, ay * s, az * s, Math.cos(half)];
+  }
+
+  function qFromXY(yawRad, pitchRad) {
+    return qMul(qAxis(0, 1, 0, yawRad), qAxis(1, 0, 0, pitchRad));
+  }
+
+  function qBasePose(eased) {
+    const pitch = (50 + eased * 14) * DEG2RAD;
+    const roll = (-18 - eased * 12) * DEG2RAD;
+    return qNorm(qMul(qAxis(1, 0, 0, pitch), qAxis(0, 0, 1, roll)));
+  }
+
+  function qSlerp(a, b, t) {
+    let bx = b[0];
+    let by = b[1];
+    let bz = b[2];
+    let bw = b[3];
+    let dot = a[0] * bx + a[1] * by + a[2] * bz + a[3] * bw;
+    if (dot < 0) {
+      dot = -dot;
+      bx = -bx;
+      by = -by;
+      bz = -bz;
+      bw = -bw;
+    }
+    if (dot > 0.9995) {
+      return qNorm([
+        a[0] + (bx - a[0]) * t,
+        a[1] + (by - a[1]) * t,
+        a[2] + (bz - a[2]) * t,
+        a[3] + (bw - a[3]) * t
+      ]);
+    }
+    const theta = Math.acos(dot);
+    const sinTheta = Math.sin(theta);
+    const wa = Math.sin((1 - t) * theta) / sinTheta;
+    const wb = Math.sin(t * theta) / sinTheta;
+    return [
+      a[0] * wa + bx * wb,
+      a[1] * wa + by * wb,
+      a[2] * wa + bz * wb,
+      a[3] * wa + bw * wb
+    ];
+  }
+
+  function qAngle(a, b) {
+    const dot = Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]));
+    return 2 * Math.acos(dot);
+  }
+
+  function qToMatrix3d(q) {
+    const [x, y, z, w] = qNorm(q);
+    const xx = x * x;
+    const yy = y * y;
+    const zz = z * z;
+    const xy = x * y;
+    const xz = x * z;
+    const yz = y * z;
+    const xw = x * w;
+    const yw = y * w;
+    const zw = z * w;
+
+    const m00 = 1 - 2 * (yy + zz);
+    const m01 = 2 * (xy - zw);
+    const m02 = 2 * (xz + yw);
+    const m10 = 2 * (xy + zw);
+    const m11 = 1 - 2 * (xx + zz);
+    const m12 = 2 * (yz - xw);
+    const m20 = 2 * (xz - yw);
+    const m21 = 2 * (yz + xw);
+    const m22 = 1 - 2 * (xx + yy);
+
+    const f = n => n.toFixed(5);
+    return `matrix3d(${f(m00)},${f(m10)},${f(m20)},0,${f(m01)},${f(m11)},${f(m21)},0,${f(m02)},${f(m12)},${f(m22)},0,0,0,0,1)`;
+  }
 
   let targetProgress = 0;
   let currentProgress = 0;
-  let targetTiltX = 0;
-  let targetTiltY = 0;
-  let currentTiltX = 0;
-  let currentTiltY = 0;
+  let targetHoverX = 0;
+  let targetHoverY = 0;
+  let currentHoverX = 0;
+  let currentHoverY = 0;
+  let hasUserOrbited = false;
+  let isDragging = false;
+  let activePointerId = null;
+  let lastX = 0;
+  let lastY = 0;
+  let lastMoveTime = 0;
+  let velYaw = 0;
+  let velPitch = 0;
+  let targetQ = qBasePose(0);
+  let currentQ = targetQ;
   let rafId = 0;
+  let lastFrameTime = 0;
 
   function easeInOutCubic(t) {
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -649,17 +758,30 @@ function initExplodedCard() {
   }
 
   function getCaption(pct) {
-    if (pct <= 4) return "Scroll down to reveal all four layers — Top Print Face, RF Seal, Copper NFC Coil & Base Core.";
-    if (pct < 96) return "All 4 layers separating — 04 Top Face · 03 RF Seal · 02 Copper Coil & Chip · 01 Base Core.";
-    return "All 4 layers exploded — 04 Top Face · 03 13.56 MHz RF Seal · 02 Copper Coil & Chip · 01 Base Core.";
+    if (pct <= 4) return "Scroll down to reveal all four layers — or drag the card to rotate 360° in any direction.";
+    if (pct < 96) return "All 4 layers separating — drag with mouse or touch to inspect from every angle.";
+    return "All 4 layers exploded — 04 Top Face · 03 RF Seal · 02 Copper Coil & Chip · 01 Base Core.";
   }
 
-  function render(progress, tiltX, tiltY) {
+  function syncOrbitUI() {
+    if (resetBtn) {
+      resetBtn.hidden = !hasUserOrbited;
+    }
+  }
+
+  function getDisplayQ(quat, hoverX, hoverY) {
+    if (Math.abs(hoverX) < 0.005 && Math.abs(hoverY) < 0.005) return quat;
+    return qNorm(qMul(qFromXY(hoverX * DEG2RAD, hoverY * DEG2RAD), quat));
+  }
+
+  function render(progress, quat, hoverX, hoverY) {
     const eased = easeInOutCubic(Math.max(0, Math.min(1, progress)));
     const pct = Math.round(eased * 100);
     sticky.style.setProperty("--explode", eased.toFixed(4));
-    sticky.style.setProperty("--tilt-x", `${tiltX.toFixed(2)}deg`);
-    sticky.style.setProperty("--tilt-y", `${tiltY.toFixed(2)}deg`);
+
+    if (stack) {
+      stack.style.setProperty("--stack-transform", qToMatrix3d(getDisplayQ(quat, hoverX, hoverY)));
+    }
 
     if (badge) {
       badge.textContent =
@@ -675,31 +797,61 @@ function initExplodedCard() {
     }
   }
 
-  function tick() {
-    currentProgress += (targetProgress - currentProgress) * 0.12;
-    currentTiltX += (targetTiltX - currentTiltX) * 0.14;
-    currentTiltY += (targetTiltY - currentTiltY) * 0.14;
+  function tick(now) {
+    const timestamp = typeof now === "number" ? now : 16.6667;
+    const dtScale = lastFrameTime ? Math.max(0.5, Math.min(2.5, (timestamp - lastFrameTime) / 16.6667)) : 1;
+    lastFrameTime = timestamp;
+
+    const progLerp = 1 - Math.pow(1 - 0.12, dtScale);
+    const hoverLerp = 1 - Math.pow(1 - 0.14, dtScale);
+    const qLerp = 1 - Math.pow(1 - (isDragging ? 0.38 : 0.16), dtScale);
+
+    currentProgress += (targetProgress - currentProgress) * progLerp;
+    currentHoverX += (targetHoverX - currentHoverX) * hoverLerp;
+    currentHoverY += (targetHoverY - currentHoverY) * hoverLerp;
+
+    if (!hasUserOrbited) {
+      const eased = easeInOutCubic(Math.max(0, Math.min(1, currentProgress)));
+      targetQ = qBasePose(eased);
+    } else if (!isDragging && (Math.abs(velYaw) > 0.0003 || Math.abs(velPitch) > 0.0003)) {
+      targetQ = qNorm(qMul(qFromXY(velYaw * dtScale, velPitch * dtScale), targetQ));
+      const decay = Math.pow(0.91, dtScale);
+      velYaw *= decay;
+      velPitch *= decay;
+    } else if (!isDragging) {
+      velYaw = 0;
+      velPitch = 0;
+    }
+
+    currentQ = qSlerp(currentQ, targetQ, qLerp);
 
     const done =
+      !isDragging &&
       Math.abs(targetProgress - currentProgress) < 0.0005 &&
-      Math.abs(targetTiltX - currentTiltX) < 0.01 &&
-      Math.abs(targetTiltY - currentTiltY) < 0.01;
+      Math.abs(targetHoverX - currentHoverX) < 0.01 &&
+      Math.abs(targetHoverY - currentHoverY) < 0.01 &&
+      Math.abs(velYaw) <= 0.0003 &&
+      Math.abs(velPitch) <= 0.0003 &&
+      qAngle(currentQ, targetQ) < 0.0008;
 
     if (done) {
       currentProgress = targetProgress;
-      currentTiltX = targetTiltX;
-      currentTiltY = targetTiltY;
-      render(currentProgress, currentTiltX, currentTiltY);
+      currentHoverX = targetHoverX;
+      currentHoverY = targetHoverY;
+      currentQ = targetQ;
+      render(currentProgress, currentQ, currentHoverX, currentHoverY);
       rafId = 0;
+      lastFrameTime = 0;
       return;
     }
 
-    render(currentProgress, currentTiltX, currentTiltY);
+    render(currentProgress, currentQ, currentHoverX, currentHoverY);
     rafId = window.requestAnimationFrame(tick);
   }
 
   function startLoop() {
     if (!rafId) {
+      lastFrameTime = 0;
       rafId = window.requestAnimationFrame(tick);
     }
   }
@@ -709,24 +861,177 @@ function initExplodedCard() {
     startLoop();
   }
 
-  if (hoverQuery && hoverQuery.matches && !(reducedMotionQuery && reducedMotionQuery.matches)) {
-    stage.addEventListener("mousemove", event => {
-      const rect = stage.getBoundingClientRect();
-      const nx = (event.clientX - rect.left) / rect.width - 0.5;
-      const ny = (event.clientY - rect.top) / rect.height - 0.5;
-      targetTiltX = nx * 16;
-      targetTiltY = -ny * 10;
-      startLoop();
-    });
-    stage.addEventListener("mouseleave", () => {
-      targetTiltX = 0;
-      targetTiltY = 0;
-      startLoop();
-    });
+  function absorbHoverAndEngageOrbit() {
+    if (!hasUserOrbited) {
+      currentQ = getDisplayQ(currentQ, currentHoverX, currentHoverY);
+      targetQ = currentQ;
+      currentHoverX = 0;
+      currentHoverY = 0;
+      targetHoverX = 0;
+      targetHoverY = 0;
+      hasUserOrbited = true;
+      syncOrbitUI();
+    }
   }
 
-  if (reducedMotionQuery && reducedMotionQuery.matches) {
-    render(1, 0, 0);
+  function rotateByDelta(dYaw, dPitch) {
+    absorbHoverAndEngageOrbit();
+    targetQ = qNorm(qMul(qFromXY(dYaw, dPitch), targetQ));
+    if (isReducedMotion()) {
+      currentQ = targetQ;
+      render(currentProgress, currentQ, 0, 0);
+    } else {
+      startLoop();
+    }
+  }
+
+  function resetOrbit() {
+    hasUserOrbited = false;
+    isDragging = false;
+    activePointerId = null;
+    velYaw = 0;
+    velPitch = 0;
+    stage.classList.remove("is-dragging");
+    syncOrbitUI();
+    const eased = easeInOutCubic(Math.max(0, Math.min(1, currentProgress)));
+    targetQ = qBasePose(eased);
+    if (isReducedMotion()) {
+      currentQ = targetQ;
+      render(currentProgress, currentQ, 0, 0);
+    } else {
+      startLoop();
+    }
+  }
+
+  function isTouchOrbitTarget(target) {
+    if (!orbitPad) return true;
+    return target === orbitPad || (typeof orbitPad.contains === "function" && orbitPad.contains(target));
+  }
+
+  stage.addEventListener("pointerdown", event => {
+    const pointerType = event.pointerType || "mouse";
+    if (pointerType === "mouse" && event.button !== 0) return;
+    if (event.target && typeof event.target.closest === "function" && event.target.closest("button, a")) return;
+    if (pointerType !== "mouse" && !isTouchOrbitTarget(event.target)) return;
+
+    absorbHoverAndEngageOrbit();
+    isDragging = true;
+    activePointerId = event.pointerId;
+    lastX = event.clientX;
+    lastY = event.clientY;
+    lastMoveTime = Date.now();
+    velYaw = 0;
+    velPitch = 0;
+    stage.classList.add("is-dragging");
+
+    if (typeof stage.setPointerCapture === "function") {
+      try {
+        stage.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture errors for synthetic/detached events.
+      }
+    }
+  });
+
+  stage.addEventListener("pointermove", event => {
+    const pointerType = event.pointerType || "mouse";
+
+    if (isDragging && event.pointerId === activePointerId) {
+      const dx = event.clientX - lastX;
+      const dy = event.clientY - lastY;
+      lastX = event.clientX;
+      lastY = event.clientY;
+      lastMoveTime = Date.now();
+
+      const sens = pointerType === "mouse" ? 0.0085 : 0.0115;
+      const dYaw = dx * sens;
+      const dPitch = -dy * sens;
+      const maxVel = 0.22;
+
+      velYaw = Math.max(-maxVel, Math.min(maxVel, velYaw * 0.45 + dYaw * 0.55));
+      velPitch = Math.max(-maxVel, Math.min(maxVel, velPitch * 0.45 + dPitch * 0.55));
+      rotateByDelta(dYaw, dPitch);
+      return;
+    }
+
+    if (!isDragging && pointerType === "mouse" && !isReducedMotion()) {
+      const rect = stage.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nx = (event.clientX - rect.left) / rect.width - 0.5;
+      const ny = (event.clientY - rect.top) / rect.height - 0.5;
+      targetHoverX = nx * 12;
+      targetHoverY = -ny * 8;
+      startLoop();
+    }
+  });
+
+  function endDrag(event) {
+    if (!isDragging || (event && event.pointerId !== undefined && event.pointerId !== activePointerId)) return;
+    isDragging = false;
+    stage.classList.remove("is-dragging");
+    if (event && event.pointerId !== undefined && typeof stage.releasePointerCapture === "function") {
+      try {
+        stage.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore if capture already released.
+      }
+    }
+    activePointerId = null;
+    if (Date.now() - lastMoveTime > 90 || isReducedMotion()) {
+      velYaw = 0;
+      velPitch = 0;
+    }
+    if (!isReducedMotion()) {
+      startLoop();
+    }
+  }
+
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", endDrag);
+
+  stage.addEventListener("pointerleave", event => {
+    if (!isDragging && (!event.pointerType || event.pointerType === "mouse")) {
+      targetHoverX = 0;
+      targetHoverY = 0;
+      if (!isReducedMotion()) startLoop();
+    }
+  });
+
+  stage.addEventListener("dblclick", event => {
+    if (event.target && typeof event.target.closest === "function" && event.target.closest("button, a")) return;
+    if (hasUserOrbited) resetOrbit();
+  });
+
+  stage.addEventListener("keydown", event => {
+    const step = 12 * DEG2RAD;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      rotateByDelta(-step, 0);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      rotateByDelta(step, 0);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      rotateByDelta(0, step);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      rotateByDelta(0, -step);
+    } else if ((event.key === "r" || event.key === "R" || event.key === "0" || event.key === "Escape") && hasUserOrbited) {
+      event.preventDefault();
+      resetOrbit();
+    }
+  });
+
+  if (resetBtn) {
+    resetBtn.addEventListener("click", resetOrbit);
+  }
+
+  if (isReducedMotion()) {
+    currentProgress = 1;
+    targetProgress = 1;
+    targetQ = qBasePose(1);
+    currentQ = targetQ;
+    render(1, currentQ, 0, 0);
     return;
   }
 
@@ -734,7 +1039,9 @@ function initExplodedCard() {
   window.addEventListener("resize", updateTargetsFromScroll, { passive: true });
   targetProgress = computeScrollTarget();
   currentProgress = targetProgress;
-  render(currentProgress, 0, 0);
+  targetQ = qBasePose(easeInOutCubic(currentProgress));
+  currentQ = targetQ;
+  render(currentProgress, currentQ, 0, 0);
 }
 
 initExplodedCard();

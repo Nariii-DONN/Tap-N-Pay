@@ -780,8 +780,6 @@ main:focus {
   gap: 14px;
   overflow: hidden;
   --explode: 0;
-  --tilt-x: 0deg;
-  --tilt-y: 0deg;
   --z-unit: clamp(92px, 14vh, 136px);
 }
 
@@ -844,6 +842,27 @@ main:focus {
   place-items: center;
   perspective: 1400px;
   overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+  outline: none;
+}
+
+.explode-stage:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--gold-ink);
+}
+
+.explode-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.explode-orbit-pad {
+  position: absolute;
+  width: min(82%, 480px);
+  height: min(76%, 430px);
+  z-index: 3;
+  touch-action: none;
 }
 
 .explode-shadow {
@@ -864,11 +883,11 @@ main:focus {
   width: clamp(290px, 30vw, 390px);
   aspect-ratio: 300 / 190;
   transform-style: preserve-3d;
-  transform:
-    rotateY(var(--tilt-x))
-    rotateX(calc(50deg + var(--explode) * 14deg + var(--tilt-y)))
-    rotateZ(calc(-18deg - var(--explode) * 12deg));
+  --stack-scale: 1;
+  --stack-transform: rotateX(calc(50deg + var(--explode) * 14deg)) rotateZ(calc(-18deg - var(--explode) * 12deg));
+  transform: scale(var(--stack-scale)) var(--stack-transform);
   will-change: transform;
+  pointer-events: none;
 }
 
 .card-layer {
@@ -880,12 +899,48 @@ main:focus {
   will-change: transform;
 }
 
+.layer-face-side {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform-style: preserve-3d;
+  transform: translateZ(1.2px);
+}
+
+.layer-face-side.layer-back {
+  transform: rotateY(180deg) translateZ(1.2px);
+}
+
 .layer-base {
+  transform: translateZ(calc(-6px + var(--explode) * var(--z-unit) * -1.35));
+}
+
+.layer-base > .layer-front {
   background: linear-gradient(145deg, #212120, #0b0b0a);
   border: 1px solid #423f39;
   color: #b5b5b5;
   box-shadow: 0 18px 38px rgba(0, 0, 0, 0.36);
-  transform: translateZ(calc(-3px + var(--explode) * var(--z-unit) * -1.35));
+}
+
+.layer-base > .layer-back {
+  background: linear-gradient(150deg, #181817, #090908);
+  border: 1px solid rgba(210, 182, 134, 0.42);
+  color: #b5b5b5;
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.36);
+  display: grid;
+  place-items: center;
+}
+
+.card-back-mark {
+  font: 800 15px Manrope, sans-serif;
+  letter-spacing: 0.14em;
+  color: rgba(238, 238, 238, 0.86);
+}
+
+.card-back-mark span {
+  color: #c3a477;
 }
 
 .base-corner {
@@ -921,7 +976,7 @@ main:focus {
   background: rgba(20, 19, 17, 0.78);
   border: 1px solid rgba(210, 182, 134, 0.78);
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.24), inset 0 0 28px rgba(183, 154, 105, 0.18);
-  transform: translateZ(calc(-1px + var(--explode) * var(--z-unit) * -0.45));
+  transform: translateZ(calc(-2px + var(--explode) * var(--z-unit) * -0.45));
 }
 
 .nfc-coil-svg {
@@ -936,7 +991,7 @@ main:focus {
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
   display: grid;
   place-items: center;
-  transform: translateZ(calc(1px + var(--explode) * var(--z-unit) * 0.45));
+  transform: translateZ(calc(2px + var(--explode) * var(--z-unit) * 0.45));
 }
 
 .rf-waves {
@@ -987,15 +1042,27 @@ main:focus {
   font-weight: 700;
   letter-spacing: 0.14em;
   color: #d2b686;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .layer-face {
+  color: #eeeeee;
+  transform: translateZ(calc(6px + var(--explode) * var(--z-unit) * 1.35));
+}
+
+.layer-face > .layer-front {
   background: linear-gradient(135deg, #282827, #090908);
   border: 1px solid rgba(210, 182, 134, 0.45);
-  color: #eeeeee;
   padding: 28px;
   box-shadow: 0 24px 44px rgba(0, 0, 0, 0.34);
-  transform: translateZ(calc(3px + var(--explode) * var(--z-unit) * 1.35));
+}
+
+.layer-face > .layer-back {
+  background: linear-gradient(145deg, #201d19, #100f0d);
+  border: 1px solid rgba(210, 182, 134, 0.35);
+  padding: 28px;
+  box-shadow: 0 24px 44px rgba(0, 0, 0, 0.34);
 }
 
 .layer-face .card-brand {
@@ -1033,11 +1100,60 @@ main:focus {
   letter-spacing: 0.16em;
   color: #d2b686;
   opacity: calc(0.08 + var(--explode) * 0.92);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .layer-face .layer-tag {
   left: auto;
   right: 18px;
+}
+
+.layer-face .layer-back .layer-tag {
+  right: auto;
+  left: 18px;
+}
+
+.explode-stage-bar {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.explode-orbit-hint {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.explode-reset-btn {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 11px/1 Manrope, sans-serif;
+  letter-spacing: 0.08em;
+  padding: 7px 12px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.explode-reset-btn:hover {
+  border-color: var(--gold-ink);
+  color: var(--gold-ink);
+}
+
+.explode-reset-btn[hidden] {
+  display: none;
 }
 
 .active-layer-desc {
@@ -2460,17 +2576,24 @@ main:focus {
     min-height: 210px;
   }
 
-  .explode-stack {
-    width: clamp(230px, 68vw, 260px);
-    transform:
-      scale(0.84)
-      rotateY(var(--tilt-x))
-      rotateX(calc(50deg + var(--explode) * 14deg + var(--tilt-y)))
-      rotateZ(calc(-18deg - var(--explode) * 12deg));
+  .explode-orbit-pad {
+    width: min(88%, 360px);
+    height: min(78%, 350px);
   }
 
-  .layer-face {
+  .explode-stack {
+    width: clamp(230px, 68vw, 260px);
+    --stack-scale: 0.84;
+  }
+
+  .layer-face .layer-face-side {
     padding: 18px;
+  }
+
+  .explode-stage-bar {
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
   }
 
   .layer-face .card-brand {

@@ -118,15 +118,25 @@
           </div>
         </div>
 
-        <div class="explode-stage" id="explodeStage">
+        <div class="explode-stage" id="explodeStage" tabindex="0" aria-label="Interactive 3D NFC card view. Drag with mouse or touch to rotate 360 degrees in any direction, or press arrow keys to orbit and R to reset.">
           <div class="explode-shadow" aria-hidden="true"></div>
+          <div class="explode-orbit-pad" id="explodeOrbitPad" aria-hidden="true"></div>
 
           <div class="explode-stack" id="explodeStack" aria-hidden="true">
             <div class="card-layer layer-base" data-layer="1">
-              <span class="layer-tag">01 · CORE BASE</span>
-              <span class="base-corner tl"></span>
-              <span class="base-corner br"></span>
-              <span class="base-spec">RIGID MATTE CORE</span>
+              <div class="layer-face-side layer-front">
+                <span class="layer-tag">01 · CORE BASE</span>
+                <span class="base-corner tl"></span>
+                <span class="base-corner br"></span>
+                <span class="base-spec">RIGID MATTE CORE</span>
+              </div>
+              <div class="layer-face-side layer-back">
+                <span class="layer-tag">01 · OUTER BACK</span>
+                <div class="card-back-mark">TAP<span>~N~</span>RATE</div>
+                <span class="base-corner tl"></span>
+                <span class="base-corner br"></span>
+                <span class="base-spec">MATTE NFC CHASSIS</span>
+              </div>
             </div>
 
             <div class="card-layer layer-coil" data-layer="2">
@@ -153,12 +163,23 @@
             </div>
 
             <div class="card-layer layer-face" data-layer="4">
-              <span class="layer-tag">04 · TOP PRINT FACE</span>
-              <div class="card-brand">TAP<span>~N~</span>RATE</div>
-              <div class="nfc-symbol">)))</div>
-              <div class="card-bottom"><span>YOUR BUSINESS</span><b>Tap to review</b></div>
-              <div class="qr-mini"><span></span><span></span><span></span><span></span></div>
+              <div class="layer-face-side layer-front">
+                <span class="layer-tag">04 · TOP PRINT FACE</span>
+                <div class="card-brand">TAP<span>~N~</span>RATE</div>
+                <div class="nfc-symbol">)))</div>
+                <div class="card-bottom"><span>YOUR BUSINESS</span><b>Tap to review</b></div>
+                <div class="qr-mini"><span></span><span></span><span></span><span></span></div>
+              </div>
+              <div class="layer-face-side layer-back">
+                <span class="layer-tag">04 · INNER LAMINATE</span>
+                <span class="base-spec">PROTECTIVE OVERLAY SEAL</span>
+              </div>
             </div>
+          </div>
+
+          <div class="explode-stage-bar">
+            <span class="explode-orbit-hint" aria-hidden="true">DRAG TO ROTATE 360°</span>
+            <button class="explode-reset-btn" id="explodeReset" type="button" hidden>Reset view</button>
           </div>
         </div>
 
