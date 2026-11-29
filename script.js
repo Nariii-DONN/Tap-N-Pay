@@ -695,8 +695,8 @@ function initExplodedCard() {
       const rect = stage.getBoundingClientRect();
       const nx = (event.clientX - rect.left) / rect.width - 0.5;
       const ny = (event.clientY - rect.top) / rect.height - 0.5;
-      sticky.style.setProperty("--tilt-x", `${(nx * 10).toFixed(2)}deg`);
-      sticky.style.setProperty("--tilt-y", `${(-ny * 8).toFixed(2)}deg`);
+      sticky.style.setProperty("--tilt-x", `${(nx * 16).toFixed(2)}deg`);
+      sticky.style.setProperty("--tilt-y", `${(-ny * 10).toFixed(2)}deg`);
     });
     stage.addEventListener("mouseleave", () => {
       sticky.style.setProperty("--tilt-x", "0deg");
