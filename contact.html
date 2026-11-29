@@ -14,13 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <script>
-    try {
-      var savedTheme = localStorage.getItem("tapnrate-theme");
-      var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-      document.documentElement.dataset.theme = (savedTheme === "dark" || savedTheme === "light") ? savedTheme : (prefersDark ? "dark" : "light");
-    } catch (e) {}
-  </script>
+  <script src="theme-init.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body id="top">
@@ -116,7 +110,7 @@
             <textarea name="message" rows="3" placeholder="Share your requirements (optional)"></textarea>
           </label>
           <button class="button button-light form-submit" type="submit">Send enquiry <span aria-hidden="true">↗</span></button>
-          <p class="form-note">Enquiries are stored in your connected Firebase or Supabase database, or prepared via email fallback. No payment required.</p>
+          <p class="form-note">Enquiries are stored securely in Cloud Firestore, or prepared via email fallback. No payment required.</p>
           <p class="form-status" id="formStatus" role="status" aria-live="polite"></p>
         </form>
       </div>
@@ -149,7 +143,6 @@
     </div>
   </footer>
 
-  <script src="supabase-config.js"></script>
   <script src="firebase-config.js"></script>
   <script src="script.js"></script>
 </body>

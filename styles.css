@@ -2384,6 +2384,28 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+.account-verify-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid #3c3c3a;
+  background: #1a1a19;
+  font-size: 12px;
+  color: #e3cea9;
+  margin-bottom: 16px;
+}
+
+.account-verify-row[hidden] {
+  display: none;
+}
+
+.account-verify-row.is-verified {
+  color: #cbe3b8;
+  border-color: rgba(203, 227, 184, 0.35);
+}
+
 .account-enquiries-wrap {
   margin-top: 22px;
   padding-top: 18px;

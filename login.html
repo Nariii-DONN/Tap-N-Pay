@@ -14,13 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <script>
-    try {
-      var savedTheme = localStorage.getItem("tapnrate-theme");
-      var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-      document.documentElement.dataset.theme = (savedTheme === "dark" || savedTheme === "light") ? savedTheme : (prefersDark ? "dark" : "light");
-    } catch (e) {}
-  </script>
+  <script src="theme-init.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body id="top">
@@ -156,6 +150,11 @@
               </div>
             </div>
 
+            <div class="account-verify-row" id="accountVerifyRow" hidden>
+              <span id="accountVerifyText">Email not verified yet.</span>
+              <button class="auth-text-action" id="verifyEmailBtn" type="button">Send verification link</button>
+            </div>
+
             <form class="account-profile-form" id="accountProfileForm">
               <label>
                 Full name
@@ -216,7 +215,6 @@
     </div>
   </footer>
 
-  <script src="supabase-config.js"></script>
   <script src="firebase-config.js"></script>
   <script src="script.js"></script>
 </body>

@@ -1,0 +1,15 @@
+# Environment variables & local secrets
+.env
+.env.*
+*.pem
+*.key
+*firebase-adminsdk*.json
+serviceAccount*.json
+
+# Vercel & build/tooling caches
+.vercel
+node_modules/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

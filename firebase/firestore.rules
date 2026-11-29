@@ -7,27 +7,43 @@ service cloud.firestore {
 
       allow create: if request.auth != null
         && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'businessName', 'email', 'provider', 'bag', 'createdAt', 'updatedAt'
+        ])
         && request.resource.data.uid == userId
         && request.resource.data.email is string
         && request.resource.data.email.size() >= 3
         && request.resource.data.email.size() <= 254
+        && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
         && request.resource.data.fullName is string
         && request.resource.data.fullName.size() <= 120
+        && request.resource.data.provider in ['password', 'google']
         && (!('businessName' in request.resource.data)
             || (request.resource.data.businessName is string && request.resource.data.businessName.size() <= 120))
         && (!('bag' in request.resource.data)
-            || (request.resource.data.bag is list && request.resource.data.bag.size() <= 50));
+            || (request.resource.data.bag is list && request.resource.data.bag.size() <= 50))
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
 
       allow update: if request.auth != null
         && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'businessName', 'email', 'provider', 'bag', 'createdAt', 'updatedAt'
+        ])
         && request.resource.data.uid == resource.data.uid
+        && (!('provider' in resource.data) || request.resource.data.provider == resource.data.provider)
         && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        && request.resource.data.email is string
+        && request.resource.data.email.size() >= 3
+        && request.resource.data.email.size() <= 254
+        && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
         && request.resource.data.fullName is string
         && request.resource.data.fullName.size() <= 120
         && (!('businessName' in request.resource.data)
             || (request.resource.data.businessName is string && request.resource.data.businessName.size() <= 120))
         && (!('bag' in request.resource.data)
-            || (request.resource.data.bag is list && request.resource.data.bag.size() <= 50));
+            || (request.resource.data.bag is list && request.resource.data.bag.size() <= 50))
+        && request.resource.data.updatedAt == request.time;
 
       allow delete: if false;
     }
@@ -35,21 +51,29 @@ service cloud.firestore {
     // Enquiries can be submitted by signed-in users (linked to uid) or guests (uid == null),
     // and signed-in users can read only their own submitted enquiries.
     match /enquiries/{enquiryId} {
-      allow create: if request.resource.data.status == 'new'
+      allow create: if request.resource.data.keys().hasOnly([
+          'uid', 'customer_name', 'customer_email', 'interest',
+          'selected_items', 'message', 'source_page', 'status', 'createdAt'
+        ])
+        && request.resource.data.status == 'new'
+        && request.resource.data.source_page in ['contact', 'bag']
         && request.resource.data.customer_name is string
         && request.resource.data.customer_name.size() >= 1
         && request.resource.data.customer_name.size() <= 120
         && request.resource.data.customer_email is string
         && request.resource.data.customer_email.size() >= 3
         && request.resource.data.customer_email.size() <= 254
+        && request.resource.data.customer_email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
         && request.resource.data.interest is string
         && request.resource.data.interest.size() >= 1
         && request.resource.data.interest.size() <= 120
         && request.resource.data.selected_items is list
+        && request.resource.data.selected_items.size() <= 50
         && (request.resource.data.message == null
             || (request.resource.data.message is string && request.resource.data.message.size() <= 3000))
         && (request.resource.data.uid == null
-            || (request.auth != null && request.resource.data.uid == request.auth.uid));
+            || (request.auth != null && request.resource.data.uid == request.auth.uid))
+        && request.resource.data.createdAt == request.time;
 
       allow read: if request.auth != null && resource.data.uid == request.auth.uid;
       allow update, delete: if false;
