@@ -3,10 +3,11 @@
 // Firebase Console -> Project Settings -> Your apps -> SDK setup and configuration.
 // Note: Firebase Web API keys are public client identifiers; keep access secure via firebase/firestore.rules.
 window.TAPNRATE_FIREBASE_CONFIG = {
-  apiKey: "YOUR_FIREBASE_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyDpFBYBEUlT-kUv7_9xZWJADWzt1s1RBD0",
+  authDomain: "tap-n-rate.firebaseapp.com",
+  projectId: "tap-n-rate",
+  storageBucket: "tap-n-rate.firebasestorage.app",
+  messagingSenderId: "456969791345",
+  appId: "1:456969791345:web:98af632afcfc651512b8d0",
+  measurementId: "G-K4WSJQXGT9"
 };
