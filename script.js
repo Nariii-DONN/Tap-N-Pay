@@ -1,6 +1,7 @@
 // Tap~N~Rate site settings — update SITE_EMAIL fallback & supabase-config.js before publishing.
 const SITE_EMAIL = "tapnpay.official@gmail.com"; // Fallback enquiry email when Supabase is not configured.
 const CART_STORAGE_KEY = "tapnrate-cart";
+const ACTIVE_UID_STORAGE_KEY = "tapnrate-active-uid";
 const THEME_STORAGE_KEY = "tapnrate-theme";
 
 const addTimers = new WeakMap();
@@ -78,6 +79,7 @@ function getFirebaseConfig() {
 
 let firebaseRuntimePromise = null;
 let currentFirebaseUser = null;
+let pendingSignupProfile = null;
 
 async function loadFirebaseRuntime() {
   const cfg = getFirebaseConfig();
@@ -114,28 +116,81 @@ function getSupabaseHeaders(anonKey, extra = {}) {
   return headers;
 }
 
-function loadCart() {
+function sanitizeCartItems(items) {
+  if (!Array.isArray(items)) return [];
+  const merged = new Map();
+  for (const item of items) {
+    if (!item || typeof item.name !== "string") continue;
+    const name = item.name.trim();
+    const qty = Number(item.qty);
+    if (!name || !Number.isInteger(qty) || qty <= 0) continue;
+    merged.set(name, (merged.get(name) || 0) + qty);
+  }
+  return [...merged.entries()].slice(0, 50).map(([name, qty]) => ({ name, qty }));
+}
+
+function mergeCartItems(baseItems, incomingItems) {
+  return sanitizeCartItems([...sanitizeCartItems(baseItems), ...sanitizeCartItems(incomingItems)]);
+}
+
+function getActiveCartUid() {
+  if (currentFirebaseUser && currentFirebaseUser.uid) return currentFirebaseUser.uid;
   try {
-    const raw = localStorage.getItem(CART_STORAGE_KEY);
+    return (localStorage.getItem(ACTIVE_UID_STORAGE_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function getCartStorageKey(uid = getActiveCartUid()) {
+  return uid ? `${CART_STORAGE_KEY}:${uid}` : CART_STORAGE_KEY;
+}
+
+function loadCartByKey(key) {
+  try {
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(item => item && typeof item.name === "string" && item.name.trim() && Number.isInteger(item.qty) && item.qty > 0)
-      .map(item => ({ name: item.name.trim(), qty: item.qty }));
+    return sanitizeCartItems(JSON.parse(raw));
   } catch {
     return [];
   }
 }
 
-let cart = loadCart();
+function loadCart(uid = getActiveCartUid()) {
+  return loadCartByKey(getCartStorageKey(uid));
+}
 
-function saveCart() {
+function persistLocalCart(items, uid = getActiveCartUid()) {
   try {
-    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    localStorage.setItem(getCartStorageKey(uid), JSON.stringify(sanitizeCartItems(items)));
   } catch {
     // Ignore storage errors in restricted browsing modes.
   }
+}
+
+let cart = loadCart();
+
+function syncCartToFirestore(items) {
+  if (!currentFirebaseUser || !currentFirebaseUser.uid || !getFirebaseConfig()) return;
+  const uid = currentFirebaseUser.uid;
+  const normalized = sanitizeCartItems(items);
+  loadFirebaseRuntime()
+    .then(runtime => {
+      if (!runtime || !currentFirebaseUser || currentFirebaseUser.uid !== uid) return;
+      const { db, dbMod } = runtime;
+      return dbMod.updateDoc(dbMod.doc(db, "users", uid), {
+        bag: normalized,
+        updatedAt: dbMod.serverTimestamp()
+      });
+    })
+    .catch(() => {
+      // Local storage remains the immediate fallback if offline.
+    });
+}
+
+function saveCart() {
+  persistLocalCart(cart);
+  syncCartToFirestore(cart);
 }
 
 function getCartTotal() {
@@ -703,7 +758,7 @@ if (emailLink && isConfiguredEmail()) {
 }
 
 window.addEventListener("storage", event => {
-  if (event.key === CART_STORAGE_KEY) {
+  if (event.key === ACTIVE_UID_STORAGE_KEY || event.key === CART_STORAGE_KEY || event.key === getCartStorageKey()) {
     cart = loadCart();
     syncCartUI();
   } else if (event.key === THEME_STORAGE_KEY && (event.newValue === "dark" || event.newValue === "light")) {
@@ -1264,11 +1319,16 @@ async function initFirebaseAuthAndAccount() {
     const snap = await dbMod.getDoc(userRef);
 
     const existing = snap.exists() ? snap.data() : null;
+    const signupExtra = pendingSignupProfile && pendingSignupProfile.email === (user.email || "") ? pendingSignupProfile : null;
     const fullName = String(
-      extra.fullName !== undefined ? extra.fullName : (existing && existing.fullName) || user.displayName || ""
+      extra.fullName !== undefined
+        ? extra.fullName
+        : (signupExtra && signupExtra.fullName) || (existing && existing.fullName) || user.displayName || ""
     ).trim().slice(0, 120);
     const businessName = String(
-      extra.businessName !== undefined ? extra.businessName : (existing && existing.businessName) || ""
+      extra.businessName !== undefined
+        ? extra.businessName
+        : (signupExtra && signupExtra.businessName) || (existing && existing.businessName) || ""
     ).trim().slice(0, 120);
 
     if (!snap.exists()) {
@@ -1277,7 +1337,7 @@ async function initFirebaseAuthAndAccount() {
         fullName,
         businessName,
         email: user.email || "",
-        provider: extra.provider || "password",
+        provider: extra.provider || (signupExtra && signupExtra.provider) || "password",
         createdAt: dbMod.serverTimestamp(),
         updatedAt: dbMod.serverTimestamp()
       };
@@ -1296,6 +1356,50 @@ async function initFirebaseAuthAndAccount() {
     }
 
     return existing;
+  }
+
+  async function syncAccountBagOnAuth(runtime, user) {
+    const guestItems = loadCartByKey(CART_STORAGE_KEY);
+    const localAccountItems = loadCartByKey(getCartStorageKey(user.uid));
+
+    try {
+      localStorage.setItem(ACTIVE_UID_STORAGE_KEY, user.uid);
+      localStorage.removeItem(CART_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+
+    let profile = null;
+    try {
+      profile = await ensureUserProfile(runtime, user, {}, false);
+    } catch {
+      // Continue with local user-scoped bag if profile doc read fails.
+    }
+
+    const hasRemoteBag = Boolean(profile && Array.isArray(profile.bag));
+    const accountBase = hasRemoteBag ? sanitizeCartItems(profile.bag) : localAccountItems;
+    const merged = guestItems.length ? mergeCartItems(accountBase, guestItems) : accountBase;
+
+    cart = merged;
+    persistLocalCart(cart, user.uid);
+    syncCartUI();
+
+    if (guestItems.length || (!hasRemoteBag && merged.length)) {
+      syncCartToFirestore(merged);
+    }
+
+    return profile;
+  }
+
+  function resetSessionBagToGuest() {
+    try {
+      localStorage.removeItem(ACTIVE_UID_STORAGE_KEY);
+      localStorage.removeItem(CART_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+    cart = [];
+    syncCartUI();
   }
 
   async function renderAccountEnquiries(runtime, uid) {
@@ -1341,17 +1445,19 @@ async function initFirebaseAuthAndAccount() {
     }
   }
 
-  async function renderSignedInView(runtime, user) {
+  async function renderSignedInView(runtime, user, preloadedProfile = null) {
     if (!authForm || !authAccountView) return;
     authForm.hidden = true;
     authAccountView.hidden = false;
 
     if (accountEmail) accountEmail.textContent = user.email || "—";
-    let profile = null;
-    try {
-      profile = await ensureUserProfile(runtime, user, {}, false);
-    } catch {
-      // Allow UI to still render from Firebase Auth user if Firestore rules block profile read.
+    let profile = preloadedProfile;
+    if (!profile) {
+      try {
+        profile = await ensureUserProfile(runtime, user, {}, false);
+      } catch {
+        // Allow UI to still render from Firebase Auth user if Firestore rules block profile read.
+      }
     }
 
     const displayName = (profile && profile.fullName) || user.displayName || "";
@@ -1469,6 +1575,7 @@ async function initFirebaseAuthAndAccount() {
 
       setButtonBusy(submitBtn, true, "Creating account...", defaultBtnHtml);
       setStatusElement(authStatus, "Creating your Tap~N~Rate account...");
+      pendingSignupProfile = { fullName, businessName, email, provider: "password" };
       try {
         const cred = await runtime.authMod.createUserWithEmailAndPassword(runtime.auth, email, password);
         await runtime.authMod.updateProfile(cred.user, { displayName: fullName });
@@ -1476,7 +1583,7 @@ async function initFirebaseAuthAndAccount() {
           runtime,
           cred.user,
           { fullName, businessName, provider: "password" },
-          false
+          true
         ).catch(() => {});
         const nextUrl = getSafeRedirectTarget();
         if (nextUrl) {
@@ -1487,6 +1594,7 @@ async function initFirebaseAuthAndAccount() {
       } catch (error) {
         setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
       } finally {
+        pendingSignupProfile = null;
         setButtonBusy(submitBtn, false, "", defaultBtnHtml);
       }
     });
@@ -1580,6 +1688,7 @@ async function initFirebaseAuthAndAccount() {
       const runtime = await loadFirebaseRuntime().catch(() => null);
       if (!runtime) return;
       await runtime.authMod.signOut(runtime.auth);
+      resetSessionBagToGuest();
       setStatusElement(authStatus, "You have been signed out.", "success");
     });
   }
@@ -1588,12 +1697,18 @@ async function initFirebaseAuthAndAccount() {
     loadFirebaseRuntime()
       .then(runtime => {
         if (!runtime) return;
-        runtime.authMod.onAuthStateChanged(runtime.auth, user => {
+        runtime.authMod.onAuthStateChanged(runtime.auth, async user => {
           updateHeaderAuthUI(user);
-          if (authForm && authAccountView) {
-            if (user) {
-              renderSignedInView(runtime, user);
-            } else {
+          if (user) {
+            const profile = await syncAccountBagOnAuth(runtime, user);
+            if (authForm && authAccountView) {
+              renderSignedInView(runtime, user, profile);
+            }
+          } else {
+            if (getActiveCartUid()) {
+              resetSessionBagToGuest();
+            }
+            if (authForm && authAccountView) {
               authForm.hidden = false;
               authAccountView.hidden = true;
             }
