@@ -613,4 +613,118 @@ window.addEventListener("storage", event => {
   }
 });
 
+// Home Page: Interactive Exploded NFC Card Animation
+function initExplodedCard() {
+  const stage = document.getElementById("explodeStage");
+  const stack = document.getElementById("explodeStack");
+  const toggleBtn = document.getElementById("explodeToggle");
+  const slider = document.getElementById("explodeSlider");
+  const readout = document.getElementById("explodeReadout");
+  const badge = document.getElementById("explodeBadge");
+  const layerButtons = document.querySelectorAll("[data-layer-btn]");
+
+  if (!stage || !stack || !toggleBtn || !slider) return;
+
+  const reducedMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const hoverQuery = window.matchMedia ? window.matchMedia("(hover: hover)") : null;
+  let currentPct = 0;
+
+  function setExplodeProgress(rawPct) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(rawPct) || 0)));
+    currentPct = pct;
+    stage.style.setProperty("--explode", (pct / 100).toFixed(3));
+    slider.value = String(pct);
+    if (readout) {
+      readout.textContent = `${pct}%`;
+    }
+    const isExploded = pct >= 50;
+    toggleBtn.setAttribute("aria-pressed", String(isExploded));
+    toggleBtn.textContent = isExploded ? "Assemble card" : "Explode layers";
+    if (badge) {
+      badge.textContent = pct === 0 ? "ASSEMBLED" : pct === 100 ? "EXPLODED VIEW" : `SEPARATED · ${pct}%`;
+    }
+  }
+
+  function setActiveLayer(layerId) {
+    const nextLayer = layerId ? String(layerId) : "";
+    if (nextLayer) {
+      stack.dataset.activeLayer = nextLayer;
+    } else {
+      delete stack.dataset.activeLayer;
+    }
+    layerButtons.forEach(btn => {
+      const selected = btn.dataset.layerBtn === nextLayer;
+      btn.setAttribute("aria-pressed", String(selected));
+    });
+  }
+
+  toggleBtn.addEventListener("click", () => {
+    stage.classList.remove("is-scrubbing");
+    setExplodeProgress(currentPct >= 50 ? 0 : 100);
+  });
+
+  slider.addEventListener("input", () => {
+    stage.classList.add("is-scrubbing");
+    setExplodeProgress(slider.value);
+  });
+
+  slider.addEventListener("change", () => {
+    stage.classList.remove("is-scrubbing");
+  });
+
+  layerButtons.forEach(btn => {
+    const id = btn.dataset.layerBtn;
+    btn.addEventListener("click", () => {
+      if (currentPct < 40) {
+        stage.classList.remove("is-scrubbing");
+        setExplodeProgress(100);
+      }
+      const alreadyActive = stack.dataset.activeLayer === id;
+      setActiveLayer(alreadyActive ? "" : id);
+    });
+    btn.addEventListener("mouseenter", () => {
+      if (currentPct >= 40) setActiveLayer(id);
+    });
+    btn.addEventListener("mouseleave", () => {
+      if (!btn.matches(":focus")) setActiveLayer("");
+    });
+  });
+
+  if (hoverQuery && hoverQuery.matches && !(reducedMotionQuery && reducedMotionQuery.matches)) {
+    stage.addEventListener("mousemove", event => {
+      const rect = stage.getBoundingClientRect();
+      const nx = (event.clientX - rect.left) / rect.width - 0.5;
+      const ny = (event.clientY - rect.top) / rect.height - 0.5;
+      stage.style.setProperty("--tilt-x", `${(nx * 10).toFixed(2)}deg`);
+      stage.style.setProperty("--tilt-y", `${(-ny * 8).toFixed(2)}deg`);
+    });
+    stage.addEventListener("mouseleave", () => {
+      stage.style.setProperty("--tilt-x", "0deg");
+      stage.style.setProperty("--tilt-y", "0deg");
+    });
+  }
+
+  if (reducedMotionQuery && reducedMotionQuery.matches) {
+    setExplodeProgress(100);
+    return;
+  }
+
+  if ("IntersectionObserver" in window) {
+    let hasAutoRevealed = false;
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting && !hasAutoRevealed) {
+          hasAutoRevealed = true;
+          setExplodeProgress(100);
+          observer.disconnect();
+        }
+      });
+    }, { threshold: 0.35 });
+    observer.observe(stage);
+  } else {
+    setExplodeProgress(100);
+  }
+}
+
+initExplodedCard();
 syncCartUI();
