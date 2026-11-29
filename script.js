@@ -645,7 +645,7 @@ function initExplodedCard() {
     const headerH = header ? header.offsetHeight : 82;
     const travel = Math.max(1, section.offsetHeight - sticky.offsetHeight);
     const raw = (headerH - rect.top) / travel;
-    return Math.max(0, Math.min(1, (raw - 0.04) / 0.84));
+    return Math.max(0, Math.min(1, raw / 0.84));
   }
 
   function getCaption(pct) {
