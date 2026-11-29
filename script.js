@@ -147,8 +147,6 @@ let appCheckActivated = false;
 function buildFirebaseRuntimeFromGlobal(fb, cfg) {
   const existingApps = fb.apps || [];
   const app = existingApps.length ? fb.app() : fb.initializeApp(cfg);
-  const auth = fb.auth(app);
-  const db = fb.firestore(app);
 
   if (cfg.appCheckSiteKey && !appCheckActivated && typeof fb.appCheck === "function") {
     try {
@@ -158,6 +156,9 @@ function buildFirebaseRuntimeFromGlobal(fb, cfg) {
       // Ignore App Check initialization warnings in unsupported/local environments.
     }
   }
+
+  const auth = fb.auth(app);
+  const db = fb.firestore(app);
 
   const authMod = {
     GoogleAuthProvider: fb.auth.GoogleAuthProvider,
