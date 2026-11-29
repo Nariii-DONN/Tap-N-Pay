@@ -1058,56 +1058,10 @@ main:focus {
   min-height: 1.5em;
 }
 
-/* Home Overview Directory */
-.overview-section {
-  padding-top: 84px;
-  padding-bottom: 96px;
-}
-
-.overview-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 20px;
-}
-
-.overview-card {
-  display: flex;
-  flex-direction: column;
-  padding: 28px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  transition: border-color 0.2s ease, transform 0.2s ease;
-}
-
-.overview-card:hover {
-  border-color: var(--gold-ink);
-  transform: translateY(-2px);
-}
-
 .overview-kicker {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.16em;
-  color: var(--gold-ink);
-}
-
-.overview-card h3 {
-  font: 700 20px Manrope, sans-serif;
-  letter-spacing: -0.04em;
-  margin: 14px 0 10px;
-}
-
-.overview-card p {
-  font-size: 13px;
-  line-height: 1.75;
-  color: var(--muted);
-  margin: 0 0 24px;
-}
-
-.overview-link {
-  margin-top: auto;
-  font-size: 12px;
-  font-weight: 700;
   color: var(--gold-ink);
 }
 
@@ -2265,10 +2219,6 @@ main:focus {
   .explode-sticky {
     --z-unit: 108px;
   }
-
-  .overview-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 @media (max-width: 900px) {
@@ -2557,8 +2507,7 @@ main:focus {
     font-size: 12px;
   }
 
-  .page-section,
-  .overview-section {
+  .page-section {
     padding-top: 52px;
     padding-bottom: 68px;
   }
@@ -2580,7 +2529,6 @@ main:focus {
     font-size: 13px;
   }
 
-  .overview-grid,
   .product-grid,
   .how-notes-grid {
     grid-template-columns: 1fr;
