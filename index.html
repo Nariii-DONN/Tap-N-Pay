@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111111">
+  <meta name="theme-color" id="themeMeta" content="#111111">
   <meta name="description" content="Tap~N~Rate makes it easier for businesses to collect Google reviews and connect with customers using NFC and QR solutions.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Tap~N~Rate — Tap. Review. Grow.">
@@ -14,6 +14,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    try {
+      var savedTheme = localStorage.getItem("tapnrate-theme");
+      var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = (savedTheme === "dark" || savedTheme === "light") ? savedTheme : (prefersDark ? "dark" : "light");
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -25,9 +32,6 @@
       <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
       <span>Tap<span class="brand-tilde">~N~</span>Rate<small>Tap. Review. Grow.</small></span>
     </a>
-    <button class="menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="mainNav">
-      <span aria-hidden="true">☰</span>
-    </button>
     <nav class="main-nav" id="mainNav" aria-label="Main navigation">
       <a href="#products">Products</a>
       <a href="#how">How it works</a>
@@ -35,9 +39,25 @@
       <a href="#about">About</a>
       <a href="#contact">Contact</a>
     </nav>
-    <button class="cart-trigger" id="cartOpen" type="button" aria-label="Open shopping bag, 0 items">
-      Bag <span id="cartCount" aria-hidden="true">0</span>
-    </button>
+    <div class="header-actions">
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">
+        <span class="theme-icon" aria-hidden="true">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </span>
+      </button>
+      <button class="cart-trigger" id="cartOpen" type="button" aria-label="Open shopping bag, 0 items">
+        Bag <span id="cartCount" aria-hidden="true">0</span>
+      </button>
+      <button class="menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="mainNav">
+        <span aria-hidden="true">☰</span>
+      </button>
+    </div>
   </header>
 
   <main id="main" tabindex="-1">

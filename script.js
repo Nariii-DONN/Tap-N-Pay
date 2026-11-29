@@ -295,6 +295,64 @@ document.addEventListener("keydown", event => {
   }
 });
 
+const THEME_STORAGE_KEY = "tapnrate-theme";
+const themeToggle = document.getElementById("themeToggle");
+const themeMeta = document.getElementById("themeMeta");
+const colorSchemeQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+function getStoredTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return saved === "dark" || saved === "light" ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveTheme(theme) {
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage failures in restricted browsing modes.
+  }
+}
+
+function applyTheme(theme, persist = false) {
+  const activeTheme = theme === "dark" ? "dark" : "light";
+  const isDark = activeTheme === "dark";
+  const nextLabel = isDark ? "Switch to light mode" : "Switch to dark mode";
+
+  document.documentElement.dataset.theme = activeTheme;
+  if (themeMeta) {
+    themeMeta.setAttribute("content", isDark ? "#0f0f0f" : "#111111");
+  }
+  if (themeToggle) {
+    themeToggle.setAttribute("aria-pressed", String(isDark));
+    themeToggle.setAttribute("aria-label", nextLabel);
+    themeToggle.setAttribute("title", nextLabel);
+  }
+  if (persist) {
+    saveTheme(activeTheme);
+  }
+}
+
+if (themeToggle) {
+  themeToggle.addEventListener("click", () => {
+    const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    applyTheme(current === "dark" ? "light" : "dark", true);
+  });
+}
+
+if (colorSchemeQuery) {
+  colorSchemeQuery.addEventListener("change", event => {
+    if (!getStoredTheme()) {
+      applyTheme(event.matches ? "dark" : "light");
+    }
+  });
+}
+
+applyTheme(getStoredTheme() || (colorSchemeQuery && colorSchemeQuery.matches ? "dark" : "light"));
+
 if (isConfiguredEmail()) {
   const configured = SITE_EMAIL.trim();
   emailLink.href = `mailto:${configured}`;
