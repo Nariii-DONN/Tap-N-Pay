@@ -2315,7 +2315,36 @@ main:focus {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin: 4px 0 18px;
+  margin: 4px 0 12px;
+}
+
+.enquiry-form label.auth-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 18px;
+  font-size: 12px;
+  color: #c8c8c8;
+  cursor: pointer;
+}
+
+.enquiry-form label.auth-checkbox input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--gold);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.hp-field {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .auth-text-action {
@@ -2404,6 +2433,17 @@ main:focus {
 .account-verify-row.is-verified {
   color: #cbe3b8;
   border-color: rgba(203, 227, 184, 0.35);
+}
+
+.account-verify-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.account-verify-actions[hidden] {
+  display: none;
 }
 
 .account-enquiries-wrap {

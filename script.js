@@ -2,6 +2,8 @@
 const SITE_EMAIL = "tapnpay.official@gmail.com"; // Fallback enquiry email when Firestore is unavailable.
 const CART_STORAGE_KEY = "tapnrate-cart";
 const ACTIVE_UID_STORAGE_KEY = "tapnrate-active-uid";
+const AUTH_PERSIST_STORAGE_KEY = "tapnrate-auth-persist";
+const PENDING_SIGNUP_STORAGE_KEY = "tapnrate-pending-signup";
 const THEME_STORAGE_KEY = "tapnrate-theme";
 
 const addTimers = new WeakMap();
@@ -52,6 +54,11 @@ function isValidEmail(value) {
   return typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
+function hasUnsafeFormulaPrefix(value, allowPlusMinusAt = false) {
+  if (typeof value !== "string" || !value) return false;
+  return allowPlusMinusAt ? /^[=\t\r]/.test(value) : /^[=+\-@\t\r]/.test(value);
+}
+
 function getFirebaseConfig() {
   const cfg = window.TAPNRATE_FIREBASE_CONFIG || {};
   const apiKey = typeof cfg.apiKey === "string" ? cfg.apiKey.trim() : "";
@@ -60,17 +67,141 @@ function getFirebaseConfig() {
   const appId = typeof cfg.appId === "string" ? cfg.appId.trim() : "";
   const storageBucket = typeof cfg.storageBucket === "string" ? cfg.storageBucket.trim() : "";
   const messagingSenderId = typeof cfg.messagingSenderId === "string" ? cfg.messagingSenderId.trim() : "";
+  const appCheckSiteKey = typeof cfg.appCheckSiteKey === "string" ? cfg.appCheckSiteKey.trim() : "";
 
   const isPlaceholder = val => !val || val.startsWith("YOUR_");
   if (isPlaceholder(apiKey) || isPlaceholder(authDomain) || isPlaceholder(projectId) || isPlaceholder(appId)) {
     return null;
   }
-  return { apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId };
+  return {
+    apiKey,
+    authDomain,
+    projectId,
+    storageBucket,
+    messagingSenderId,
+    appId,
+    appCheckSiteKey: isPlaceholder(appCheckSiteKey) ? "" : appCheckSiteKey
+  };
+}
+
+const FIREBASE_SDK_INTEGRITY = {
+  app: {
+    url: `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app-compat.js`,
+    integrity: "sha384-vUeQRrZnYEGSJG28QTRheyEPzsOvJZ7eZtcwAXRYwqdXxbds3zzelpA5IkfJst4T"
+  },
+  auth: {
+    url: `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth-compat.js`,
+    integrity: "sha384-8vGoPNF0eSBQDVwYPTtpMBKGLPlwt3i4Fcm0S2n/yBS9Hm/K73f8BEbq5QVm8LGu"
+  },
+  firestore: {
+    url: `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore-compat.js`,
+    integrity: "sha384-rX+cv4PoaSGY6KO8wZfVsz7XHAPPHA2DR1joMSeNnOyo+O9YN4Ed7x9W4A+9rZbM"
+  },
+  appCheck: {
+    url: `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app-check-compat.js`,
+    integrity: "sha384-rSWrodA4qy0g4lYHekntuFaV3Vye9a6hjUM6+jHeElyknToogl6F41vZckuiIQxK"
+  }
+};
+
+const loadedExternalScripts = new Map();
+
+function loadScriptWithSRI(entry) {
+  if (loadedExternalScripts.has(entry.url)) return loadedExternalScripts.get(entry.url);
+
+  const promise = new Promise((resolve, reject) => {
+    const existing = document.querySelector && document.querySelector(`script[src="${entry.url}"]`);
+    if (existing) {
+      if (existing.dataset && existing.dataset.loaded === "1") {
+        resolve();
+        return;
+      }
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", () => reject(new Error(`Failed to load ${entry.url}`)), { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = entry.url;
+    script.integrity = entry.integrity;
+    script.crossOrigin = "anonymous";
+    script.async = true;
+    script.addEventListener("load", () => {
+      if (script.dataset) script.dataset.loaded = "1";
+      resolve();
+    });
+    script.addEventListener("error", () => {
+      loadedExternalScripts.delete(entry.url);
+      reject(new Error(`Failed to load ${entry.url}`));
+    });
+    document.head.appendChild(script);
+  });
+
+  loadedExternalScripts.set(entry.url, promise);
+  return promise;
 }
 
 let firebaseRuntimePromise = null;
 let currentFirebaseUser = null;
 let pendingSignupProfile = null;
+let appCheckActivated = false;
+
+function buildFirebaseRuntimeFromGlobal(fb, cfg) {
+  const existingApps = fb.apps || [];
+  const app = existingApps.length ? fb.app() : fb.initializeApp(cfg);
+  const auth = fb.auth(app);
+  const db = fb.firestore(app);
+
+  if (cfg.appCheckSiteKey && !appCheckActivated && typeof fb.appCheck === "function") {
+    try {
+      fb.appCheck(app).activate(cfg.appCheckSiteKey, true);
+      appCheckActivated = true;
+    } catch {
+      // Ignore App Check initialization warnings in unsupported/local environments.
+    }
+  }
+
+  const authMod = {
+    GoogleAuthProvider: fb.auth.GoogleAuthProvider,
+    setPersistence: (authInst, persistLocal) => {
+      const p = fb.auth && fb.auth.Auth && fb.auth.Auth.Persistence;
+      if (!p || typeof authInst.setPersistence !== "function") return Promise.resolve();
+      return authInst.setPersistence(persistLocal ? p.LOCAL : p.SESSION);
+    },
+    onAuthStateChanged: (authInst, cb) => authInst.onAuthStateChanged(cb),
+    signInWithEmailAndPassword: (authInst, email, password) => authInst.signInWithEmailAndPassword(email, password),
+    createUserWithEmailAndPassword: (authInst, email, password) => authInst.createUserWithEmailAndPassword(email, password),
+    sendPasswordResetEmail: (authInst, email) => authInst.sendPasswordResetEmail(email),
+    signInWithPopup: (authInst, provider) => authInst.signInWithPopup(provider),
+    signOut: authInst => authInst.signOut(),
+    updateProfile: (user, data) => user.updateProfile(data),
+    sendEmailVerification: user => user.sendEmailVerification(),
+    reloadUser: async user => {
+      if (typeof user.reload === "function") await user.reload();
+      if (typeof user.getIdToken === "function") await user.getIdToken(true);
+    }
+  };
+
+  const dbMod = {
+    collection: (dbInst, path) => dbInst.collection(path),
+    doc: (dbInst, col, id) => dbInst.collection(col).doc(id),
+    where: (field, op, val) => ref => ref.where(field, op, val),
+    limit: n => ref => ref.limit(n),
+    query: (colRef, ...constraints) => constraints.reduce((q, fn) => fn(q), colRef),
+    getDocs: q => q.get(),
+    getDoc: async docRef => {
+      const snap = await docRef.get();
+      return {
+        exists: () => Boolean(typeof snap.exists === "function" ? snap.exists() : snap.exists),
+        data: () => snap.data()
+      };
+    },
+    setDoc: (docRef, data) => docRef.set(data),
+    updateDoc: (docRef, data) => docRef.update(data),
+    addDoc: (colRef, data) => colRef.add(data),
+    serverTimestamp: () => fb.firestore.FieldValue.serverTimestamp()
+  };
+
+  return { app, auth, db, authMod, dbMod };
+}
 
 async function loadFirebaseRuntime() {
   const cfg = getFirebaseConfig();
@@ -81,16 +212,24 @@ async function loadFirebaseRuntime() {
   if (firebaseRuntimePromise) return firebaseRuntimePromise;
 
   firebaseRuntimePromise = (async () => {
-    const base = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
-    const [appMod, authMod, dbMod] = await Promise.all([
-      import(`${base}/firebase-app.js`),
-      import(`${base}/firebase-auth.js`),
-      import(`${base}/firebase-firestore.js`)
-    ]);
-    const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(cfg);
-    const auth = authMod.getAuth(app);
-    const db = dbMod.getFirestore(app);
-    return { app, auth, db, authMod, dbMod };
+    if (!window.firebase || !window.firebase.apps) {
+      await loadScriptWithSRI(FIREBASE_SDK_INTEGRITY.app);
+    }
+    const parallelScripts = [];
+    if (!window.firebase || typeof window.firebase.auth !== "function") {
+      parallelScripts.push(loadScriptWithSRI(FIREBASE_SDK_INTEGRITY.auth));
+    }
+    if (!window.firebase || typeof window.firebase.firestore !== "function") {
+      parallelScripts.push(loadScriptWithSRI(FIREBASE_SDK_INTEGRITY.firestore));
+    }
+    if (cfg.appCheckSiteKey && (!window.firebase || typeof window.firebase.appCheck !== "function")) {
+      parallelScripts.push(loadScriptWithSRI(FIREBASE_SDK_INTEGRITY.appCheck));
+    }
+    await Promise.all(parallelScripts);
+    if (!window.firebase) {
+      throw new Error("Firebase runtime unavailable");
+    }
+    return buildFirebaseRuntimeFromGlobal(window.firebase, cfg);
   })().catch(error => {
     firebaseRuntimePromise = null;
     throw error;
@@ -104,9 +243,9 @@ function sanitizeCartItems(items) {
   const merged = new Map();
   for (const item of items) {
     if (!item || typeof item.name !== "string") continue;
-    const name = item.name.trim();
+    const name = item.name.trim().slice(0, 120);
     const qty = Number(item.qty);
-    if (!name || !Number.isInteger(qty) || qty <= 0) continue;
+    if (!name || !Number.isInteger(qty) || qty <= 0 || qty > 10000) continue;
     merged.set(name, (merged.get(name) || 0) + qty);
   }
   return [...merged.entries()].slice(0, 50).map(([name, qty]) => ({ name, qty }));
@@ -116,10 +255,71 @@ function mergeCartItems(baseItems, incomingItems) {
   return sanitizeCartItems([...sanitizeCartItems(baseItems), ...sanitizeCartItems(incomingItems)]);
 }
 
+function serializeBagJson(items) {
+  const normalized = sanitizeCartItems(items);
+  let json = JSON.stringify(normalized);
+  while (json.length > 4096 && normalized.length > 0) {
+    normalized.pop();
+    json = JSON.stringify(normalized);
+  }
+  return json;
+}
+
+function parseRemoteBag(profile) {
+  if (!profile || typeof profile !== "object") return { hasRemoteBag: false, items: [] };
+  if (typeof profile.bagJson === "string") {
+    try {
+      return { hasRemoteBag: true, items: sanitizeCartItems(JSON.parse(profile.bagJson)) };
+    } catch {
+      return { hasRemoteBag: true, items: [] };
+    }
+  }
+  if (Array.isArray(profile.bag)) {
+    return { hasRemoteBag: false, items: sanitizeCartItems(profile.bag) };
+  }
+  return { hasRemoteBag: false, items: [] };
+}
+
+function isPersistentAuthMode() {
+  try {
+    return localStorage.getItem(AUTH_PERSIST_STORAGE_KEY) === "local";
+  } catch {
+    return false;
+  }
+}
+
+function setActiveSessionUid(uid, remember = isPersistentAuthMode()) {
+  try {
+    if (!uid) {
+      localStorage.removeItem(ACTIVE_UID_STORAGE_KEY);
+      localStorage.removeItem(AUTH_PERSIST_STORAGE_KEY);
+      if (typeof sessionStorage !== "undefined") {
+        sessionStorage.removeItem(ACTIVE_UID_STORAGE_KEY);
+      }
+      return;
+    }
+    if (remember) {
+      localStorage.setItem(AUTH_PERSIST_STORAGE_KEY, "local");
+      localStorage.setItem(ACTIVE_UID_STORAGE_KEY, uid);
+      if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(ACTIVE_UID_STORAGE_KEY);
+    } else {
+      localStorage.setItem(AUTH_PERSIST_STORAGE_KEY, "session");
+      localStorage.removeItem(ACTIVE_UID_STORAGE_KEY);
+      if (typeof sessionStorage !== "undefined") sessionStorage.setItem(ACTIVE_UID_STORAGE_KEY, uid);
+    }
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
+
 function getActiveCartUid() {
   if (currentFirebaseUser && currentFirebaseUser.uid) return currentFirebaseUser.uid;
   try {
-    return (localStorage.getItem(ACTIVE_UID_STORAGE_KEY) || "").trim();
+    if (typeof sessionStorage !== "undefined") {
+      const sUid = (sessionStorage.getItem(ACTIVE_UID_STORAGE_KEY) || "").trim();
+      if (sUid) return sUid;
+    }
+    return isPersistentAuthMode() ? (localStorage.getItem(ACTIVE_UID_STORAGE_KEY) || "").trim() : "";
   } catch {
     return "";
   }
@@ -145,7 +345,7 @@ function loadCart(uid = getActiveCartUid()) {
 
 function persistLocalCart(items, uid = getActiveCartUid()) {
   try {
-    localStorage.setItem(getCartStorageKey(uid), JSON.stringify(sanitizeCartItems(items)));
+    localStorage.setItem(getCartStorageKey(uid), serializeBagJson(items));
   } catch {
     // Ignore storage errors in restricted browsing modes.
   }
@@ -154,15 +354,19 @@ function persistLocalCart(items, uid = getActiveCartUid()) {
 let cart = loadCart();
 
 function syncCartToFirestore(items) {
-  if (!currentFirebaseUser || !currentFirebaseUser.uid || !getFirebaseConfig()) return;
+  if (!currentFirebaseUser || !currentFirebaseUser.uid || !currentFirebaseUser.emailVerified || !getFirebaseConfig()) {
+    return;
+  }
   const uid = currentFirebaseUser.uid;
-  const normalized = sanitizeCartItems(items);
+  const bagJson = serializeBagJson(items);
   loadFirebaseRuntime()
     .then(runtime => {
-      if (!runtime || !currentFirebaseUser || currentFirebaseUser.uid !== uid) return;
+      if (!runtime || !currentFirebaseUser || currentFirebaseUser.uid !== uid || !currentFirebaseUser.emailVerified) {
+        return;
+      }
       const { db, dbMod } = runtime;
       return dbMod.updateDoc(dbMod.doc(db, "users", uid), {
-        bag: normalized,
+        bagJson,
         updatedAt: dbMod.serverTimestamp()
       });
     })
@@ -517,19 +721,31 @@ async function submitEnquiryToFirestore(payload) {
 if (enquiryForm) {
   prefillContactForm();
 
+  const enquiryMountedAt = Date.now();
   const submitBtn = enquiryForm.querySelector('button[type="submit"]');
   const defaultBtnHtml = submitBtn ? submitBtn.innerHTML : "";
 
   enquiryForm.addEventListener("submit", async event => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const name = String(data.get("name") || "").trim();
-    const email = String(data.get("email") || "").trim();
-    const interest = String(data.get("interest") || "").trim();
-    const message = String(data.get("message") || "").trim();
+    const honey = String(data.get("website") || "").trim();
+    if (honey || Date.now() - enquiryMountedAt < 1500) {
+      setFormStatus("Please take a moment before submitting your enquiry.", "error");
+      return;
+    }
+
+    const name = String(data.get("name") || "").trim().slice(0, 120);
+    const email = String(data.get("email") || "").trim().slice(0, 254);
+    const interest = String(data.get("interest") || "").trim().slice(0, 120);
+    const message = String(data.get("message") || "").trim().slice(0, 3000);
 
     if (!name) {
       setFormStatus("Please enter your name.", "error");
+      enquiryForm.elements.name.focus();
+      return;
+    }
+    if (hasUnsafeFormulaPrefix(name)) {
+      setFormStatus("Name cannot start with =, +, -, or @.", "error");
       enquiryForm.elements.name.focus();
       return;
     }
@@ -538,9 +754,14 @@ if (enquiryForm) {
       enquiryForm.elements.email.focus();
       return;
     }
-    if (!interest) {
-      setFormStatus("Please select a solution.", "error");
+    if (!interest || hasUnsafeFormulaPrefix(interest)) {
+      setFormStatus("Please select a valid solution.", "error");
       enquiryForm.elements.interest.focus();
+      return;
+    }
+    if (message && hasUnsafeFormulaPrefix(message, true)) {
+      setFormStatus("Message cannot start with an = formula prefix.", "error");
+      enquiryForm.elements.message.focus();
       return;
     }
 
@@ -1144,6 +1365,8 @@ function formatFirebaseAuthError(error) {
     "app/file-protocol": "Firebase Authentication requires an http:// or https:// server (not a local file:// URL).",
     "auth/invalid-email": "Please enter a valid email address.",
     "auth/user-disabled": "This account has been disabled. Please contact support.",
+    "auth/user-token-expired": "Your session expired. Please sign in again.",
+    "auth/requires-recent-login": "Please sign in again to complete this action.",
     "auth/user-not-found": "Incorrect email or password.",
     "auth/wrong-password": "Incorrect email or password.",
     "auth/invalid-credential": "Incorrect email or password.",
@@ -1218,7 +1441,30 @@ async function initFirebaseAuthAndAccount() {
   const accountVerifyRow = document.getElementById("accountVerifyRow");
   const accountVerifyText = document.getElementById("accountVerifyText");
   const verifyEmailBtn = document.getElementById("verifyEmailBtn");
+  const verifyRefreshBtn = document.getElementById("verifyRefreshBtn");
+  const rememberMeCheckbox = document.getElementById("rememberMe");
   const accountProfileForm = document.getElementById("accountProfileForm");
+  let lastVerificationSentAt = 0;
+
+  function readPendingSignupMeta() {
+    try {
+      if (typeof sessionStorage === "undefined") return null;
+      const raw = sessionStorage.getItem(PENDING_SIGNUP_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function savePendingSignupMeta(meta) {
+    try {
+      if (typeof sessionStorage === "undefined") return;
+      if (!meta) sessionStorage.removeItem(PENDING_SIGNUP_STORAGE_KEY);
+      else sessionStorage.setItem(PENDING_SIGNUP_STORAGE_KEY, JSON.stringify(meta));
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  }
   const accountStatus = document.getElementById("accountStatus");
   const accountEnquiryList = document.getElementById("accountEnquiryList");
   const signOutBtn = document.getElementById("signOutBtn");
@@ -1253,22 +1499,31 @@ async function initFirebaseAuthAndAccount() {
   }
 
   async function ensureUserProfile(runtime, user, extra = {}, forceUpdate = false) {
+    if (!user || !user.emailVerified) return null;
     const { db, dbMod } = runtime;
     const userRef = dbMod.doc(db, "users", user.uid);
     const snap = await dbMod.getDoc(userRef);
 
     const existing = snap.exists() ? snap.data() : null;
-    const signupExtra = pendingSignupProfile && pendingSignupProfile.email === (user.email || "") ? pendingSignupProfile : null;
-    const fullName = String(
+    const storedPending = readPendingSignupMeta();
+    const signupExtra =
+      (pendingSignupProfile && pendingSignupProfile.email === (user.email || "") && pendingSignupProfile) ||
+      (storedPending && storedPending.email === (user.email || "") && storedPending) ||
+      null;
+
+    const rawFullName = String(
       extra.fullName !== undefined
         ? extra.fullName
         : (signupExtra && signupExtra.fullName) || (existing && existing.fullName) || user.displayName || ""
     ).trim().slice(0, 120);
-    const businessName = String(
+    const fullName = hasUnsafeFormulaPrefix(rawFullName) ? "" : rawFullName;
+
+    const rawBusiness = String(
       extra.businessName !== undefined
         ? extra.businessName
         : (signupExtra && signupExtra.businessName) || (existing && existing.businessName) || ""
     ).trim().slice(0, 120);
+    const businessName = hasUnsafeFormulaPrefix(rawBusiness) ? "" : rawBusiness;
 
     if (!snap.exists()) {
       const docData = {
@@ -1277,10 +1532,12 @@ async function initFirebaseAuthAndAccount() {
         businessName,
         email: user.email || "",
         provider: extra.provider || (signupExtra && signupExtra.provider) || "password",
+        bagJson: serializeBagJson(cart),
         createdAt: dbMod.serverTimestamp(),
         updatedAt: dbMod.serverTimestamp()
       };
       await dbMod.setDoc(userRef, docData);
+      savePendingSignupMeta(null);
       return docData;
     }
 
@@ -1291,9 +1548,11 @@ async function initFirebaseAuthAndAccount() {
         email: user.email || existing.email || "",
         updatedAt: dbMod.serverTimestamp()
       });
+      savePendingSignupMeta(null);
       return { ...existing, fullName, businessName };
     }
 
+    savePendingSignupMeta(null);
     return existing;
   }
 
@@ -1301,11 +1560,18 @@ async function initFirebaseAuthAndAccount() {
     const guestItems = loadCartByKey(CART_STORAGE_KEY);
     const localAccountItems = loadCartByKey(getCartStorageKey(user.uid));
 
+    setActiveSessionUid(user.uid, isPersistentAuthMode());
     try {
-      localStorage.setItem(ACTIVE_UID_STORAGE_KEY, user.uid);
       localStorage.removeItem(CART_STORAGE_KEY);
     } catch {
       // Ignore storage errors in restricted browsing modes.
+    }
+
+    if (!user.emailVerified) {
+      cart = guestItems.length ? mergeCartItems(localAccountItems, guestItems) : localAccountItems;
+      persistLocalCart(cart, user.uid);
+      syncCartUI();
+      return null;
     }
 
     let profile = null;
@@ -1315,15 +1581,17 @@ async function initFirebaseAuthAndAccount() {
       // Continue with local user-scoped bag if profile doc read fails.
     }
 
-    const hasRemoteBag = Boolean(profile && Array.isArray(profile.bag));
-    const accountBase = hasRemoteBag ? sanitizeCartItems(profile.bag) : localAccountItems;
+    const remoteBag = parseRemoteBag(profile);
+    const accountBase = remoteBag.hasRemoteBag
+      ? remoteBag.items
+      : (remoteBag.items.length ? mergeCartItems(remoteBag.items, localAccountItems) : localAccountItems);
     const merged = guestItems.length ? mergeCartItems(accountBase, guestItems) : accountBase;
 
     cart = merged;
     persistLocalCart(cart, user.uid);
     syncCartUI();
 
-    if (guestItems.length || (!hasRemoteBag && merged.length)) {
+    if (guestItems.length || (!remoteBag.hasRemoteBag && merged.length)) {
       syncCartToFirestore(merged);
     }
 
@@ -1331,8 +1599,9 @@ async function initFirebaseAuthAndAccount() {
   }
 
   function resetSessionBagToGuest(previousUid = getActiveCartUid()) {
+    setActiveSessionUid("", false);
+    savePendingSignupMeta(null);
     try {
-      localStorage.removeItem(ACTIVE_UID_STORAGE_KEY);
       localStorage.removeItem(CART_STORAGE_KEY);
       if (previousUid) {
         localStorage.removeItem(getCartStorageKey(previousUid));
@@ -1344,13 +1613,17 @@ async function initFirebaseAuthAndAccount() {
     syncCartUI();
   }
 
-  async function renderAccountEnquiries(runtime, uid) {
+  async function renderAccountEnquiries(runtime, user) {
     if (!accountEnquiryList) return;
+    if (!user.emailVerified) {
+      accountEnquiryList.innerHTML = `<li class="account-empty">Verify your email address to view your saved enquiries.</li>`;
+      return;
+    }
     try {
       const { db, dbMod } = runtime;
       const q = dbMod.query(
         dbMod.collection(db, "enquiries"),
-        dbMod.where("uid", "==", uid),
+        dbMod.where("uid", "==", user.uid),
         dbMod.limit(20)
       );
       const snap = await dbMod.getDocs(q);
@@ -1402,8 +1675,10 @@ async function initFirebaseAuthAndAccount() {
       }
     }
 
-    const displayName = (profile && profile.fullName) || user.displayName || "";
-    const business = (profile && profile.businessName) || "";
+    const verified = Boolean(user.emailVerified);
+    const pendingMeta = !verified ? readPendingSignupMeta() : null;
+    const displayName = (profile && profile.fullName) || user.displayName || (pendingMeta && pendingMeta.fullName) || "";
+    const business = (profile && profile.businessName) || (pendingMeta && pendingMeta.businessName) || "";
     if (accountGreeting) {
       accountGreeting.textContent = displayName ? `Welcome, ${displayName}.` : "Your Tap~N~Rate account.";
     }
@@ -1412,21 +1687,31 @@ async function initFirebaseAuthAndAccount() {
     }
     if (accountVerifyRow) {
       accountVerifyRow.hidden = false;
-      const verified = Boolean(user.emailVerified);
       accountVerifyRow.classList.toggle("is-verified", verified);
       if (accountVerifyText) {
-        accountVerifyText.textContent = verified ? "Email verified" : "Email not verified yet";
+        accountVerifyText.textContent = verified
+          ? "Email verified"
+          : "Verify your email to unlock Firestore sync";
       }
       if (verifyEmailBtn) {
         verifyEmailBtn.hidden = verified;
+      }
+      if (verifyRefreshBtn) {
+        verifyRefreshBtn.hidden = verified;
+      }
+      const actionsWrap = accountVerifyRow.querySelector(".account-verify-actions");
+      if (actionsWrap) {
+        actionsWrap.hidden = verified;
       }
     }
     if (accountProfileForm) {
       if (accountProfileForm.elements.fullName) accountProfileForm.elements.fullName.value = displayName;
       if (accountProfileForm.elements.businessName) accountProfileForm.elements.businessName.value = business;
+      const saveBtn = accountProfileForm.querySelector('button[type="submit"]');
+      if (saveBtn) saveBtn.disabled = !verified;
     }
 
-    renderAccountEnquiries(runtime, user.uid);
+    renderAccountEnquiries(runtime, user);
   }
 
   async function requireReadyRuntime() {
@@ -1472,8 +1757,11 @@ async function initFirebaseAuthAndAccount() {
 
       setButtonBusy(submitBtn, true, "Signing in...", defaultBtnHtml);
       setStatusElement(authStatus, "Signing you in...");
+      const remember = Boolean(rememberMeCheckbox && rememberMeCheckbox.checked);
       try {
+        await runtime.authMod.setPersistence(runtime.auth, remember);
         const cred = await runtime.authMod.signInWithEmailAndPassword(runtime.auth, email, password);
+        setActiveSessionUid(cred.user.uid, remember);
         await ensureUserProfile(runtime, cred.user, { provider: "password" }, false).catch(() => {});
         const nextUrl = getSafeRedirectTarget();
         if (nextUrl) {
@@ -1496,15 +1784,25 @@ async function initFirebaseAuthAndAccount() {
     signupForm.addEventListener("submit", async event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
-      const fullName = String(data.get("fullName") || "").trim();
-      const businessName = String(data.get("businessName") || "").trim();
-      const email = String(data.get("email") || "").trim();
+      const fullName = String(data.get("fullName") || "").trim().slice(0, 120);
+      const businessName = String(data.get("businessName") || "").trim().slice(0, 120);
+      const email = String(data.get("email") || "").trim().slice(0, 254);
       const password = String(data.get("password") || "");
       const confirmPassword = String(data.get("confirmPassword") || "");
 
       if (!fullName) {
         setStatusElement(authStatus, "Please enter your full name.", "error");
         signupForm.elements.fullName.focus();
+        return;
+      }
+      if (hasUnsafeFormulaPrefix(fullName)) {
+        setStatusElement(authStatus, "Full name cannot start with =, +, -, or @.", "error");
+        signupForm.elements.fullName.focus();
+        return;
+      }
+      if (businessName && hasUnsafeFormulaPrefix(businessName)) {
+        setStatusElement(authStatus, "Business name cannot start with =, +, -, or @.", "error");
+        signupForm.elements.businessName.focus();
         return;
       }
       if (!isValidEmail(email)) {
@@ -1529,17 +1827,15 @@ async function initFirebaseAuthAndAccount() {
       setButtonBusy(submitBtn, true, "Creating account...", defaultBtnHtml);
       setStatusElement(authStatus, "Creating your Tap~N~Rate account...");
       pendingSignupProfile = { fullName, businessName, email, provider: "password" };
+      savePendingSignupMeta(pendingSignupProfile);
       try {
+        await runtime.authMod.setPersistence(runtime.auth, false);
         const cred = await runtime.authMod.createUserWithEmailAndPassword(runtime.auth, email, password);
+        setActiveSessionUid(cred.user.uid, false);
         await runtime.authMod.updateProfile(cred.user, { displayName: fullName });
-        await ensureUserProfile(
-          runtime,
-          cred.user,
-          { fullName, businessName, provider: "password" },
-          true
-        ).catch(() => {});
         if (typeof runtime.authMod.sendEmailVerification === "function") {
           runtime.authMod.sendEmailVerification(cred.user).catch(() => {});
+          lastVerificationSentAt = Date.now();
         }
         const nextUrl = getSafeRedirectTarget();
         if (nextUrl) {
@@ -1548,6 +1844,7 @@ async function initFirebaseAuthAndAccount() {
         }
         setStatusElement(authStatus, "Account created! Check your email for a verification link.", "success");
       } catch (error) {
+        savePendingSignupMeta(null);
         setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
       } finally {
         pendingSignupProfile = null;
@@ -1562,11 +1859,14 @@ async function initFirebaseAuthAndAccount() {
       const runtime = await requireReadyRuntime();
       if (!runtime) return;
 
+      const remember = Boolean(rememberMeCheckbox && rememberMeCheckbox.checked);
       setButtonBusy(googleAuthBtn, true, "Connecting to Google...", defaultGoogleHtml);
       setStatusElement(authStatus, "Opening Google sign-in...");
       try {
+        await runtime.authMod.setPersistence(runtime.auth, remember);
         const provider = new runtime.authMod.GoogleAuthProvider();
         const cred = await runtime.authMod.signInWithPopup(runtime.auth, provider);
+        setActiveSessionUid(cred.user.uid, remember);
         await ensureUserProfile(runtime, cred.user, { provider: "google" }, false).catch(() => {});
         const nextUrl = getSafeRedirectTarget();
         if (nextUrl) {
@@ -1610,13 +1910,21 @@ async function initFirebaseAuthAndAccount() {
     accountProfileForm.addEventListener("submit", async event => {
       event.preventDefault();
       if (!currentFirebaseUser) return;
+      if (!currentFirebaseUser.emailVerified) {
+        setStatusElement(accountStatus, "Please verify your email first before saving to Cloud Firestore.", "error");
+        return;
+      }
       const data = new FormData(event.currentTarget);
-      const fullName = String(data.get("fullName") || "").trim();
-      const businessName = String(data.get("businessName") || "").trim();
+      const fullName = String(data.get("fullName") || "").trim().slice(0, 120);
+      const businessName = String(data.get("businessName") || "").trim().slice(0, 120);
 
       if (!fullName) {
         setStatusElement(accountStatus, "Please enter your full name.", "error");
         accountProfileForm.elements.fullName.focus();
+        return;
+      }
+      if (hasUnsafeFormulaPrefix(fullName) || (businessName && hasUnsafeFormulaPrefix(businessName))) {
+        setStatusElement(accountStatus, "Name fields cannot start with =, +, -, or @.", "error");
         return;
       }
 
@@ -1642,16 +1950,45 @@ async function initFirebaseAuthAndAccount() {
   if (verifyEmailBtn) {
     verifyEmailBtn.addEventListener("click", async () => {
       if (!currentFirebaseUser) return;
+      const waitSec = Math.ceil((60000 - (Date.now() - lastVerificationSentAt)) / 1000);
+      if (waitSec > 0) {
+        setStatusElement(accountStatus, `Please wait ${waitSec}s before requesting another link.`, "error");
+        return;
+      }
       const runtime = await loadFirebaseRuntime().catch(() => null);
       if (!runtime || typeof runtime.authMod.sendEmailVerification !== "function") return;
       verifyEmailBtn.disabled = true;
       try {
         await runtime.authMod.sendEmailVerification(currentFirebaseUser);
+        lastVerificationSentAt = Date.now();
         setStatusElement(accountStatus, `Verification link sent to ${currentFirebaseUser.email}.`, "success");
       } catch (error) {
         setStatusElement(accountStatus, formatFirebaseAuthError(error), "error");
       } finally {
         verifyEmailBtn.disabled = false;
+      }
+    });
+  }
+
+  if (verifyRefreshBtn) {
+    verifyRefreshBtn.addEventListener("click", async () => {
+      if (!currentFirebaseUser) return;
+      const runtime = await loadFirebaseRuntime().catch(() => null);
+      if (!runtime || typeof runtime.authMod.reloadUser !== "function") return;
+      verifyRefreshBtn.disabled = true;
+      try {
+        await runtime.authMod.reloadUser(currentFirebaseUser);
+        if (currentFirebaseUser.emailVerified) {
+          const profile = await syncAccountBagOnAuth(runtime, currentFirebaseUser);
+          await renderSignedInView(runtime, currentFirebaseUser, profile);
+          setStatusElement(accountStatus, "Email verified! Your profile and bag are now synced.", "success");
+        } else {
+          setStatusElement(accountStatus, "Not verified yet. Open the link sent to your email and try again.", "error");
+        }
+      } catch (error) {
+        setStatusElement(accountStatus, formatFirebaseAuthError(error), "error");
+      } finally {
+        verifyRefreshBtn.disabled = false;
       }
     });
   }

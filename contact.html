@@ -85,11 +85,11 @@
 
           <label>
             Your name
-            <input name="name" type="text" autocomplete="name" placeholder="Enter your name" required>
+            <input name="name" type="text" autocomplete="name" placeholder="Enter your name" maxlength="120" required>
           </label>
           <label>
             Business email
-            <input name="email" type="email" autocomplete="email" placeholder="you@company.com" required>
+            <input name="email" type="email" autocomplete="email" placeholder="you@company.com" maxlength="254" required>
           </label>
           <label>
             What are you interested in?
@@ -107,8 +107,9 @@
           </label>
           <label>
             Tell us a little more
-            <textarea name="message" rows="3" placeholder="Share your requirements (optional)"></textarea>
+            <textarea name="message" rows="3" placeholder="Share your requirements (optional)" maxlength="3000"></textarea>
           </label>
+          <input class="hp-field" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
           <button class="button button-light form-submit" type="submit">Send enquiry <span aria-hidden="true">↗</span></button>
           <p class="form-note">Enquiries are stored securely in Cloud Firestore, or prepared via email fallback. No payment required.</p>
           <p class="form-status" id="formStatus" role="status" aria-live="polite"></p>

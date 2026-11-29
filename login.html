@@ -118,6 +118,11 @@
               <a class="auth-switch-link" href="signup.html">Create account →</a>
             </div>
 
+            <label class="auth-checkbox">
+              <input id="rememberMe" name="rememberMe" type="checkbox">
+              <span>Keep me signed in on this device</span>
+            </label>
+
             <button class="button button-light form-submit" type="submit">Sign in <span aria-hidden="true">↗</span></button>
 
             <div class="auth-divider" aria-hidden="true"><span>OR</span></div>
@@ -152,7 +157,10 @@
 
             <div class="account-verify-row" id="accountVerifyRow" hidden>
               <span id="accountVerifyText">Email not verified yet.</span>
-              <button class="auth-text-action" id="verifyEmailBtn" type="button">Send verification link</button>
+              <div class="account-verify-actions">
+                <button class="auth-text-action" id="verifyEmailBtn" type="button">Resend link</button>
+                <button class="auth-text-action" id="verifyRefreshBtn" type="button">I’ve verified</button>
+              </div>
             </div>
 
             <form class="account-profile-form" id="accountProfileForm">
