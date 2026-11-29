@@ -782,7 +782,7 @@ main:focus {
   --explode: 0;
   --tilt-x: 0deg;
   --tilt-y: 0deg;
-  --z-unit: 132px;
+  --z-unit: clamp(92px, 14vh, 136px);
 }
 
 .explode-hud-top {
@@ -852,23 +852,23 @@ main:focus {
   height: 200px;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(0, 0, 0, 0.36), transparent 72%);
-  transform: translateY(138px) rotateX(68deg) scale(calc(1 + var(--explode) * 0.18));
+  transform: translateY(calc(112px + var(--explode) * 52px)) rotateX(68deg) scale(calc(1 + var(--explode) * 0.2));
   opacity: calc(0.68 - var(--explode) * 0.26);
   filter: blur(22px);
-  transition: transform 0.12s linear, opacity 0.12s linear;
+  will-change: transform, opacity;
   pointer-events: none;
 }
 
 .explode-stack {
   position: relative;
-  width: clamp(320px, 34vw, 430px);
+  width: clamp(290px, 30vw, 390px);
   aspect-ratio: 300 / 190;
   transform-style: preserve-3d;
   transform:
     rotateY(var(--tilt-x))
-    rotateX(calc(50deg + var(--explode) * 8deg + var(--tilt-y)))
-    rotateZ(calc(-20deg - var(--explode) * 16deg));
-  transition: transform 0.14s ease-out;
+    rotateX(calc(50deg + var(--explode) * 14deg + var(--tilt-y)))
+    rotateZ(calc(-18deg - var(--explode) * 12deg));
+  will-change: transform;
 }
 
 .card-layer {
@@ -877,23 +877,22 @@ main:focus {
   border-radius: 16px;
   backface-visibility: visible;
   transform-style: preserve-3d;
-  --lift: 0px;
-  transition: transform 0.08s linear, opacity 0.28s ease, box-shadow 0.28s ease, border-color 0.28s ease;
+  will-change: transform;
 }
 
 .layer-base {
   background: linear-gradient(145deg, #212120, #0b0b0a);
-  border: 1px solid #3c3a35;
+  border: 1px solid #423f39;
   color: #b5b5b5;
   box-shadow: 0 18px 38px rgba(0, 0, 0, 0.36);
-  transform: translateZ(calc(-3px + var(--explode) * var(--z-unit) * -0.95 + var(--lift)));
+  transform: translateZ(calc(-3px + var(--explode) * var(--z-unit) * -1.35));
 }
 
 .base-corner {
   position: absolute;
   width: 16px;
   height: 16px;
-  border-color: rgba(210, 182, 134, 0.55);
+  border-color: rgba(210, 182, 134, 0.65);
   border-style: solid;
 }
 
@@ -915,14 +914,14 @@ main:focus {
   bottom: 18px;
   font-size: 9px;
   letter-spacing: 0.18em;
-  color: #a8a59e;
+  color: #b5b2aa;
 }
 
 .layer-coil {
-  background: rgba(20, 19, 17, 0.74);
-  border: 1px solid rgba(210, 182, 134, 0.68);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.24), inset 0 0 28px rgba(183, 154, 105, 0.16);
-  transform: translateZ(calc(-1px + var(--explode) * var(--z-unit) * -0.28 + var(--lift)));
+  background: rgba(20, 19, 17, 0.78);
+  border: 1px solid rgba(210, 182, 134, 0.78);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.24), inset 0 0 28px rgba(183, 154, 105, 0.18);
+  transform: translateZ(calc(-1px + var(--explode) * var(--z-unit) * -0.45));
 }
 
 .nfc-coil-svg {
@@ -932,12 +931,12 @@ main:focus {
 }
 
 .layer-shield {
-  background: linear-gradient(125deg, rgba(255, 255, 255, 0.14), rgba(210, 182, 134, 0.12) 48%, rgba(255, 255, 255, 0.05));
-  border: 1px solid rgba(210, 182, 134, 0.5);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.16);
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.16), rgba(210, 182, 134, 0.14) 48%, rgba(255, 255, 255, 0.06));
+  border: 1px solid rgba(210, 182, 134, 0.58);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
   display: grid;
   place-items: center;
-  transform: translateZ(calc(1px + var(--explode) * var(--z-unit) * 0.38 + var(--lift)));
+  transform: translateZ(calc(1px + var(--explode) * var(--z-unit) * 0.45));
 }
 
 .rf-waves {
@@ -992,11 +991,11 @@ main:focus {
 
 .layer-face {
   background: linear-gradient(135deg, #282827, #090908);
-  border: 1px solid rgba(210, 182, 134, 0.38);
+  border: 1px solid rgba(210, 182, 134, 0.45);
   color: #eeeeee;
   padding: 28px;
   box-shadow: 0 24px 44px rgba(0, 0, 0, 0.34);
-  transform: translateZ(calc(3px + var(--explode) * var(--z-unit) * 1.05 + var(--lift)));
+  transform: translateZ(calc(3px + var(--explode) * var(--z-unit) * 1.35));
 }
 
 .layer-face .card-brand {
@@ -1005,7 +1004,7 @@ main:focus {
 
 .layer-face .nfc-symbol {
   right: 32px;
-  top: 56px;
+  top: 62px;
   font-size: 36px;
 }
 
@@ -1033,21 +1032,12 @@ main:focus {
   font-weight: 700;
   letter-spacing: 0.16em;
   color: #d2b686;
-  opacity: calc(0.15 + var(--explode) * 0.85);
+  opacity: calc(0.08 + var(--explode) * 0.92);
 }
 
-.explode-stack[data-active-layer] .card-layer {
-  opacity: 0.34;
-}
-
-.explode-stack[data-active-layer="1"] .card-layer[data-layer="1"],
-.explode-stack[data-active-layer="2"] .card-layer[data-layer="2"],
-.explode-stack[data-active-layer="3"] .card-layer[data-layer="3"],
-.explode-stack[data-active-layer="4"] .card-layer[data-layer="4"] {
-  opacity: 1;
-  --lift: 22px;
-  border-color: #d2b686;
-  box-shadow: 0 28px 54px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(210, 182, 134, 0.72);
+.layer-face .layer-tag {
+  left: auto;
+  right: 18px;
 }
 
 .active-layer-desc {
@@ -2218,7 +2208,7 @@ main:focus {
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .explode-sticky {
-    --z-unit: 108px;
+    --z-unit: clamp(82px, 12vh, 115px);
   }
 }
 
@@ -2448,7 +2438,7 @@ main:focus {
     height: calc(100svh - 70px);
     padding: 16px 4.5% 18px;
     gap: 10px;
-    --z-unit: 82px;
+    --z-unit: clamp(68px, 10vh, 88px);
   }
 
   .explode-hud-top {
@@ -2471,12 +2461,12 @@ main:focus {
   }
 
   .explode-stack {
-    width: 250px;
+    width: clamp(230px, 68vw, 260px);
     transform:
       scale(0.84)
       rotateY(var(--tilt-x))
-      rotateX(calc(50deg + var(--explode) * 8deg + var(--tilt-y)))
-      rotateZ(calc(-20deg - var(--explode) * 16deg));
+      rotateX(calc(50deg + var(--explode) * 14deg + var(--tilt-y)))
+      rotateZ(calc(-18deg - var(--explode) * 12deg));
   }
 
   .layer-face {

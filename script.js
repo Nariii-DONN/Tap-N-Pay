@@ -613,81 +613,100 @@ window.addEventListener("storage", event => {
   }
 });
 
-// Home Page: Automatic Scroll-Driven Exploded NFC Card Animation
+// Home Page: Smooth Automatic Scroll-Driven Exploded NFC Card Animation
 function initExplodedCard() {
   const section = document.getElementById("cardAnatomy");
   const sticky = document.getElementById("explodeSticky");
   const stage = document.getElementById("explodeStage");
-  const stack = document.getElementById("explodeStack");
   const badge = document.getElementById("explodeBadge");
   const scrollHint = document.getElementById("explodeScrollHint");
   const activeLayerDesc = document.getElementById("activeLayerDesc");
 
-  if (!section || !sticky || !stage || !stack) return;
-
-  const LAYER_DESCRIPTIONS = {
-    "4": "04 / Top Branded Face — Matte print finish with your brand call-to-action and a scannable fallback QR code.",
-    "3": "03 / Protective Laminate & RF Field — Sealed shield engineered for 13.56 MHz contactless reading without batteries.",
-    "2": "02 / Copper NFC Coil & Microchip — Precision perimeter antenna wired to a pre-configured chip holding your link.",
-    "1": "01 / Weighted Base Core — Rigid backing substrate built for daily counter, table, and pocket durability."
-  };
-  const DEFAULT_DESC = "Every Tap~N~Rate card pairs a tuned NFC antenna coil with a printed QR backup inside a sleek, durable profile.";
+  if (!section || !sticky || !stage) return;
 
   const reducedMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const hoverQuery = window.matchMedia ? window.matchMedia("(hover: hover)") : null;
-  let rafPending = false;
 
-  function getScrollActiveLayer(pct) {
-    if (pct < 16 || pct >= 94) return "";
-    if (pct < 36) return "4";
-    if (pct < 56) return "3";
-    if (pct < 76) return "2";
-    return "1";
+  let targetProgress = 0;
+  let currentProgress = 0;
+  let targetTiltX = 0;
+  let targetTiltY = 0;
+  let currentTiltX = 0;
+  let currentTiltY = 0;
+  let rafId = 0;
+
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   }
 
-  function applyScrollProgress(rawPct) {
-    const pct = Math.max(0, Math.min(100, Math.round(Number(rawPct) || 0)));
-    sticky.style.setProperty("--explode", (pct / 100).toFixed(3));
-    if (badge) {
-      badge.textContent =
-        pct === 0 ? "SCROLL TO EXPLODE · 0%" :
-        pct === 100 ? "EXPLODED VIEW · 100%" :
-        `SEPARATING · ${pct}%`;
-    }
-    if (scrollHint) {
-      scrollHint.style.opacity = pct > 12 ? "0" : "1";
-    }
-    const active = getScrollActiveLayer(pct);
-    if (active) {
-      stack.dataset.activeLayer = active;
-    } else {
-      delete stack.dataset.activeLayer;
-    }
-    if (activeLayerDesc) {
-      activeLayerDesc.textContent = (active && LAYER_DESCRIPTIONS[active]) || DEFAULT_DESC;
-    }
-  }
-
-  function computeScrollProgress() {
+  function computeScrollTarget() {
     const rect = section.getBoundingClientRect();
     const header = document.querySelector(".site-header");
     const headerH = header ? header.offsetHeight : 82;
     const travel = Math.max(1, section.offsetHeight - sticky.offsetHeight);
     const raw = (headerH - rect.top) / travel;
-    const normalized = Math.max(0, Math.min(1, (raw - 0.05) / 0.82));
-    return Math.round(normalized * 100);
+    return Math.max(0, Math.min(1, (raw - 0.04) / 0.84));
   }
 
-  function syncWithScroll() {
-    rafPending = false;
-    applyScrollProgress(computeScrollProgress());
+  function getCaption(pct) {
+    if (pct <= 4) return "Scroll down to reveal all four layers — Top Print Face, RF Seal, Copper NFC Coil & Base Core.";
+    if (pct < 96) return "All 4 layers separating — 04 Top Face · 03 RF Seal · 02 Copper Coil & Chip · 01 Base Core.";
+    return "All 4 layers exploded — 04 Top Face · 03 13.56 MHz RF Seal · 02 Copper Coil & Chip · 01 Base Core.";
   }
 
-  function requestSync() {
-    if (!rafPending) {
-      rafPending = true;
-      window.requestAnimationFrame(syncWithScroll);
+  function render(progress, tiltX, tiltY) {
+    const eased = easeInOutCubic(Math.max(0, Math.min(1, progress)));
+    const pct = Math.round(eased * 100);
+    sticky.style.setProperty("--explode", eased.toFixed(4));
+    sticky.style.setProperty("--tilt-x", `${tiltX.toFixed(2)}deg`);
+    sticky.style.setProperty("--tilt-y", `${tiltY.toFixed(2)}deg`);
+
+    if (badge) {
+      badge.textContent =
+        pct <= 1 ? "SCROLL TO EXPLODE · 0%" :
+        pct >= 99 ? "ALL 4 LAYERS · 100%" :
+        `EXPLODING · ${pct}%`;
     }
+    if (scrollHint) {
+      scrollHint.style.opacity = pct > 10 ? "0" : "1";
+    }
+    if (activeLayerDesc) {
+      activeLayerDesc.textContent = getCaption(pct);
+    }
+  }
+
+  function tick() {
+    currentProgress += (targetProgress - currentProgress) * 0.12;
+    currentTiltX += (targetTiltX - currentTiltX) * 0.14;
+    currentTiltY += (targetTiltY - currentTiltY) * 0.14;
+
+    const done =
+      Math.abs(targetProgress - currentProgress) < 0.0005 &&
+      Math.abs(targetTiltX - currentTiltX) < 0.01 &&
+      Math.abs(targetTiltY - currentTiltY) < 0.01;
+
+    if (done) {
+      currentProgress = targetProgress;
+      currentTiltX = targetTiltX;
+      currentTiltY = targetTiltY;
+      render(currentProgress, currentTiltX, currentTiltY);
+      rafId = 0;
+      return;
+    }
+
+    render(currentProgress, currentTiltX, currentTiltY);
+    rafId = window.requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    if (!rafId) {
+      rafId = window.requestAnimationFrame(tick);
+    }
+  }
+
+  function updateTargetsFromScroll() {
+    targetProgress = computeScrollTarget();
+    startLoop();
   }
 
   if (hoverQuery && hoverQuery.matches && !(reducedMotionQuery && reducedMotionQuery.matches)) {
@@ -695,23 +714,27 @@ function initExplodedCard() {
       const rect = stage.getBoundingClientRect();
       const nx = (event.clientX - rect.left) / rect.width - 0.5;
       const ny = (event.clientY - rect.top) / rect.height - 0.5;
-      sticky.style.setProperty("--tilt-x", `${(nx * 16).toFixed(2)}deg`);
-      sticky.style.setProperty("--tilt-y", `${(-ny * 10).toFixed(2)}deg`);
+      targetTiltX = nx * 16;
+      targetTiltY = -ny * 10;
+      startLoop();
     });
     stage.addEventListener("mouseleave", () => {
-      sticky.style.setProperty("--tilt-x", "0deg");
-      sticky.style.setProperty("--tilt-y", "0deg");
+      targetTiltX = 0;
+      targetTiltY = 0;
+      startLoop();
     });
   }
 
   if (reducedMotionQuery && reducedMotionQuery.matches) {
-    applyScrollProgress(100);
+    render(1, 0, 0);
     return;
   }
 
-  window.addEventListener("scroll", requestSync, { passive: true });
-  window.addEventListener("resize", requestSync, { passive: true });
-  applyScrollProgress(computeScrollProgress());
+  window.addEventListener("scroll", updateTargetsFromScroll, { passive: true });
+  window.addEventListener("resize", updateTargetsFromScroll, { passive: true });
+  targetProgress = computeScrollTarget();
+  currentProgress = targetProgress;
+  render(currentProgress, 0, 0);
 }
 
 initExplodedCard();
