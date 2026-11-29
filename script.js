@@ -613,26 +613,66 @@ window.addEventListener("storage", event => {
   }
 });
 
-// Home Page: Interactive Exploded NFC Card Animation
+// Home Page: Full-Sized Scroll-Driven Exploded NFC Card Animation
 function initExplodedCard() {
+  const section = document.getElementById("cardAnatomy");
+  const sticky = document.getElementById("explodeSticky");
   const stage = document.getElementById("explodeStage");
   const stack = document.getElementById("explodeStack");
   const toggleBtn = document.getElementById("explodeToggle");
   const slider = document.getElementById("explodeSlider");
   const readout = document.getElementById("explodeReadout");
   const badge = document.getElementById("explodeBadge");
+  const scrollHint = document.getElementById("explodeScrollHint");
+  const activeLayerDesc = document.getElementById("activeLayerDesc");
   const layerButtons = document.querySelectorAll("[data-layer-btn]");
 
-  if (!stage || !stack || !toggleBtn || !slider) return;
+  if (!section || !sticky || !stage || !stack || !toggleBtn || !slider) return;
+
+  const LAYER_DESCRIPTIONS = {
+    "4": "04 / Top Branded Face — Matte print finish with your brand call-to-action and a scannable fallback QR code.",
+    "3": "03 / Protective Laminate & RF Field — Sealed shield engineered for 13.56 MHz contactless reading without batteries.",
+    "2": "02 / Copper NFC Coil & Microchip — Precision perimeter antenna wired to a pre-configured chip holding your link.",
+    "1": "01 / Weighted Base Core — Rigid backing substrate built for daily counter, table, and pocket durability."
+  };
+  const DEFAULT_DESC = "Every Tap~N~Rate card pairs a tuned NFC antenna coil with a printed QR backup inside a sleek, durable profile.";
 
   const reducedMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const hoverQuery = window.matchMedia ? window.matchMedia("(hover: hover)") : null;
   let currentPct = 0;
+  let manualOverride = false;
+  let lockedLayer = "";
+  let lastScrollY = window.scrollY || 0;
+  let rafPending = false;
 
-  function setExplodeProgress(rawPct) {
+  function updateLayerUI(layerId) {
+    const active = layerId ? String(layerId) : "";
+    if (active) {
+      stack.dataset.activeLayer = active;
+    } else {
+      delete stack.dataset.activeLayer;
+    }
+    layerButtons.forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.layerBtn === active));
+    });
+    if (activeLayerDesc) {
+      activeLayerDesc.textContent = (active && LAYER_DESCRIPTIONS[active]) || DEFAULT_DESC;
+    }
+  }
+
+  function getScrollActiveLayer(pct) {
+    if (pct < 16 || pct >= 94) return "";
+    if (pct < 36) return "4";
+    if (pct < 56) return "3";
+    if (pct < 76) return "2";
+    return "1";
+  }
+
+  function setExplodeProgress(rawPct, smooth = false) {
     const pct = Math.max(0, Math.min(100, Math.round(Number(rawPct) || 0)));
     currentPct = pct;
-    stage.style.setProperty("--explode", (pct / 100).toFixed(3));
+    sticky.classList.toggle("is-smooth", smooth);
+    sticky.style.setProperty("--explode", (pct / 100).toFixed(3));
     slider.value = String(pct);
     if (readout) {
       readout.textContent = `${pct}%`;
@@ -641,52 +681,81 @@ function initExplodedCard() {
     toggleBtn.setAttribute("aria-pressed", String(isExploded));
     toggleBtn.textContent = isExploded ? "Assemble card" : "Explode layers";
     if (badge) {
-      badge.textContent = pct === 0 ? "ASSEMBLED" : pct === 100 ? "EXPLODED VIEW" : `SEPARATED · ${pct}%`;
+      badge.textContent =
+        pct === 0 ? "SCROLL TO EXPLODE · 0%" :
+        pct === 100 ? "EXPLODED VIEW · 100%" :
+        `SEPARATING · ${pct}%`;
+    }
+    if (scrollHint) {
+      scrollHint.style.opacity = pct > 12 ? "0" : "1";
+    }
+    if (!lockedLayer && !manualOverride) {
+      updateLayerUI(getScrollActiveLayer(pct));
     }
   }
 
-  function setActiveLayer(layerId) {
-    const nextLayer = layerId ? String(layerId) : "";
-    if (nextLayer) {
-      stack.dataset.activeLayer = nextLayer;
-    } else {
-      delete stack.dataset.activeLayer;
+  function computeScrollProgress() {
+    const rect = section.getBoundingClientRect();
+    const header = document.querySelector(".site-header");
+    const headerH = header ? header.offsetHeight : 82;
+    const travel = Math.max(1, section.offsetHeight - sticky.offsetHeight);
+    const raw = (headerH - rect.top) / travel;
+    const normalized = Math.max(0, Math.min(1, (raw - 0.05) / 0.82));
+    return Math.round(normalized * 100);
+  }
+
+  function syncWithScroll() {
+    rafPending = false;
+    if (manualOverride) return;
+    setExplodeProgress(computeScrollProgress(), false);
+  }
+
+  function onScroll() {
+    const currentY = window.scrollY || 0;
+    if (manualOverride && Math.abs(currentY - lastScrollY) > 8) {
+      manualOverride = false;
+      lockedLayer = "";
     }
-    layerButtons.forEach(btn => {
-      const selected = btn.dataset.layerBtn === nextLayer;
-      btn.setAttribute("aria-pressed", String(selected));
-    });
+    lastScrollY = currentY;
+    if (!rafPending) {
+      rafPending = true;
+      window.requestAnimationFrame(syncWithScroll);
+    }
   }
 
   toggleBtn.addEventListener("click", () => {
-    stage.classList.remove("is-scrubbing");
-    setExplodeProgress(currentPct >= 50 ? 0 : 100);
+    manualOverride = true;
+    lockedLayer = "";
+    const target = currentPct >= 50 ? 0 : 100;
+    setExplodeProgress(target, true);
+    updateLayerUI("");
   });
 
   slider.addEventListener("input", () => {
-    stage.classList.add("is-scrubbing");
-    setExplodeProgress(slider.value);
-  });
-
-  slider.addEventListener("change", () => {
-    stage.classList.remove("is-scrubbing");
+    manualOverride = true;
+    setExplodeProgress(slider.value, false);
+    if (!lockedLayer) {
+      updateLayerUI(getScrollActiveLayer(currentPct));
+    }
   });
 
   layerButtons.forEach(btn => {
     const id = btn.dataset.layerBtn;
     btn.addEventListener("click", () => {
-      if (currentPct < 40) {
-        stage.classList.remove("is-scrubbing");
-        setExplodeProgress(100);
+      manualOverride = true;
+      if (currentPct < 45) {
+        setExplodeProgress(100, true);
       }
-      const alreadyActive = stack.dataset.activeLayer === id;
-      setActiveLayer(alreadyActive ? "" : id);
+      lockedLayer = lockedLayer === id ? "" : id;
+      updateLayerUI(lockedLayer);
     });
     btn.addEventListener("mouseenter", () => {
-      if (currentPct >= 40) setActiveLayer(id);
+      if (!lockedLayer && currentPct >= 30) updateLayerUI(id);
     });
     btn.addEventListener("mouseleave", () => {
-      if (!btn.matches(":focus")) setActiveLayer("");
+      if (!lockedLayer && !btn.matches(":focus")) {
+        updateLayerUI(manualOverride ? "" : getScrollActiveLayer(currentPct));
+      }
     });
   });
 
@@ -695,35 +764,30 @@ function initExplodedCard() {
       const rect = stage.getBoundingClientRect();
       const nx = (event.clientX - rect.left) / rect.width - 0.5;
       const ny = (event.clientY - rect.top) / rect.height - 0.5;
-      stage.style.setProperty("--tilt-x", `${(nx * 10).toFixed(2)}deg`);
-      stage.style.setProperty("--tilt-y", `${(-ny * 8).toFixed(2)}deg`);
+      sticky.style.setProperty("--tilt-x", `${(nx * 10).toFixed(2)}deg`);
+      sticky.style.setProperty("--tilt-y", `${(-ny * 8).toFixed(2)}deg`);
     });
     stage.addEventListener("mouseleave", () => {
-      stage.style.setProperty("--tilt-x", "0deg");
-      stage.style.setProperty("--tilt-y", "0deg");
+      sticky.style.setProperty("--tilt-x", "0deg");
+      sticky.style.setProperty("--tilt-y", "0deg");
     });
   }
 
   if (reducedMotionQuery && reducedMotionQuery.matches) {
-    setExplodeProgress(100);
+    manualOverride = true;
+    setExplodeProgress(100, false);
     return;
   }
 
-  if ("IntersectionObserver" in window) {
-    let hasAutoRevealed = false;
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting && !hasAutoRevealed) {
-          hasAutoRevealed = true;
-          setExplodeProgress(100);
-          observer.disconnect();
-        }
-      });
-    }, { threshold: 0.35 });
-    observer.observe(stage);
-  } else {
-    setExplodeProgress(100);
-  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", () => {
+    if (!manualOverride && !rafPending) {
+      rafPending = true;
+      window.requestAnimationFrame(syncWithScroll);
+    }
+  }, { passive: true });
+
+  setExplodeProgress(computeScrollProgress(), false);
 }
 
 initExplodedCard();

@@ -105,51 +105,83 @@
       </div>
     </section>
 
-    <section class="section-wrap exploded-section" id="cardAnatomy">
-      <div class="exploded-inner">
-        <div class="exploded-stage-wrap">
-          <div class="explode-stage" id="explodeStage" style="--explode: 0;">
-            <span class="explode-badge" id="explodeBadge">ASSEMBLED</span>
-            <div class="explode-shadow" aria-hidden="true"></div>
+    <section class="exploded-section" id="cardAnatomy" aria-label="Interactive NFC card anatomy">
+      <div class="explode-sticky" id="explodeSticky">
+        <div class="explode-hud-top">
+          <div>
+            <div class="eyebrow">INSIDE EVERY CARD</div>
+            <h2>Engineered in layers. <em>Built to tap.</em></h2>
+          </div>
+          <div class="explode-hud-status">
+            <span class="explode-badge" id="explodeBadge">SCROLL TO EXPLODE · 0%</span>
+            <span class="explode-scroll-hint" id="explodeScrollHint" aria-hidden="true">Scroll to separate layers ↓</span>
+          </div>
+        </div>
 
-            <div class="explode-stack" id="explodeStack" aria-hidden="true">
-              <div class="card-layer layer-base" data-layer="1">
-                <span class="layer-tag">01 · CORE BASE</span>
-                <span class="base-corner tl"></span>
-                <span class="base-corner br"></span>
-                <span class="base-spec">RIGID MATTE CORE</span>
-              </div>
+        <div class="explode-stage" id="explodeStage" style="--explode: 0;">
+          <div class="explode-shadow" aria-hidden="true"></div>
 
-              <div class="card-layer layer-coil" data-layer="2">
-                <span class="layer-tag">02 · NFC COIL &amp; CHIP</span>
-                <svg class="nfc-coil-svg" viewBox="0 0 300 190" fill="none" aria-hidden="true">
-                  <rect x="18" y="18" width="264" height="154" rx="14" stroke="#d2b686" stroke-width="2.2" />
-                  <rect x="27" y="27" width="246" height="136" rx="11" stroke="#b79a69" stroke-width="1.8" />
-                  <rect x="36" y="36" width="228" height="118" rx="8" stroke="#d2b686" stroke-width="1.5" />
-                  <rect x="45" y="45" width="210" height="100" rx="6" stroke="#b79a69" stroke-width="1.2" stroke-dasharray="4 3" />
-                  <path d="M138 95 H52 M162 95 H248" stroke="#d2b686" stroke-width="2" stroke-linecap="round" />
-                  <rect x="134" y="79" width="32" height="32" rx="5" fill="#171717" stroke="#d2b686" stroke-width="1.8" />
-                  <rect x="142" y="87" width="16" height="16" rx="2" fill="#d2b686" />
-                  <circle cx="139" cy="84" r="1.5" fill="#d2b686" />
-                  <circle cx="161" cy="84" r="1.5" fill="#d2b686" />
-                  <circle cx="139" cy="106" r="1.5" fill="#d2b686" />
-                  <circle cx="161" cy="106" r="1.5" fill="#d2b686" />
-                </svg>
-              </div>
-
-              <div class="card-layer layer-shield" data-layer="3">
-                <span class="layer-tag">03 · RF &amp; SEAL</span>
-                <div class="rf-waves"><span></span><span></span><span></span></div>
-                <span class="rf-freq">13.56 MHz</span>
-              </div>
-
-              <div class="card-layer layer-face" data-layer="4">
-                <div class="card-brand">TAP<span>~N~</span>RATE</div>
-                <div class="nfc-symbol">)))</div>
-                <div class="card-bottom"><span>YOUR BUSINESS</span><b>Tap to review</b></div>
-                <div class="qr-mini"><span></span><span></span><span></span><span></span></div>
-              </div>
+          <div class="explode-stack" id="explodeStack" aria-hidden="true">
+            <div class="card-layer layer-base" data-layer="1">
+              <span class="layer-tag">01 · CORE BASE</span>
+              <span class="base-corner tl"></span>
+              <span class="base-corner br"></span>
+              <span class="base-spec">RIGID MATTE CORE</span>
             </div>
+
+            <div class="card-layer layer-coil" data-layer="2">
+              <span class="layer-tag">02 · NFC COIL &amp; CHIP</span>
+              <svg class="nfc-coil-svg" viewBox="0 0 300 190" fill="none" aria-hidden="true">
+                <rect x="18" y="18" width="264" height="154" rx="14" stroke="#d2b686" stroke-width="2.2" />
+                <rect x="27" y="27" width="246" height="136" rx="11" stroke="#b79a69" stroke-width="1.8" />
+                <rect x="36" y="36" width="228" height="118" rx="8" stroke="#d2b686" stroke-width="1.5" />
+                <rect x="45" y="45" width="210" height="100" rx="6" stroke="#b79a69" stroke-width="1.2" stroke-dasharray="4 3" />
+                <path d="M138 95 H52 M162 95 H248" stroke="#d2b686" stroke-width="2" stroke-linecap="round" />
+                <rect x="134" y="79" width="32" height="32" rx="5" fill="#171717" stroke="#d2b686" stroke-width="1.8" />
+                <rect x="142" y="87" width="16" height="16" rx="2" fill="#d2b686" />
+                <circle cx="139" cy="84" r="1.5" fill="#d2b686" />
+                <circle cx="161" cy="84" r="1.5" fill="#d2b686" />
+                <circle cx="139" cy="106" r="1.5" fill="#d2b686" />
+                <circle cx="161" cy="106" r="1.5" fill="#d2b686" />
+              </svg>
+            </div>
+
+            <div class="card-layer layer-shield" data-layer="3">
+              <span class="layer-tag">03 · RF &amp; SEAL</span>
+              <div class="rf-waves"><span></span><span></span><span></span></div>
+              <span class="rf-freq">13.56 MHz</span>
+            </div>
+
+            <div class="card-layer layer-face" data-layer="4">
+              <div class="card-brand">TAP<span>~N~</span>RATE</div>
+              <div class="nfc-symbol">)))</div>
+              <div class="card-bottom"><span>YOUR BUSINESS</span><b>Tap to review</b></div>
+              <div class="qr-mini"><span></span><span></span><span></span><span></span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="explode-hud-bottom">
+          <div class="explode-layers-dock">
+            <div class="layer-list" id="layerList" role="group" aria-label="NFC card layers">
+              <button class="layer-item" type="button" data-layer-btn="4" aria-pressed="false">
+                <span class="layer-num">04</span>
+                <span class="layer-title">Top Branded Face</span>
+              </button>
+              <button class="layer-item" type="button" data-layer-btn="3" aria-pressed="false">
+                <span class="layer-num">03</span>
+                <span class="layer-title">RF &amp; Protective Seal</span>
+              </button>
+              <button class="layer-item" type="button" data-layer-btn="2" aria-pressed="false">
+                <span class="layer-num">02</span>
+                <span class="layer-title">Copper Coil &amp; Chip</span>
+              </button>
+              <button class="layer-item" type="button" data-layer-btn="1" aria-pressed="false">
+                <span class="layer-num">01</span>
+                <span class="layer-title">Weighted Base Core</span>
+              </button>
+            </div>
+            <p class="active-layer-desc" id="activeLayerDesc" aria-live="polite">Every Tap~N~Rate card pairs a tuned NFC antenna coil with a printed QR backup inside a sleek, durable profile.</p>
           </div>
 
           <div class="explode-controls">
@@ -158,48 +190,7 @@
               <input class="explode-slider" id="explodeSlider" type="range" min="0" max="100" value="0" aria-label="NFC card layer separation percentage">
               <span class="explode-readout" id="explodeReadout">0%</span>
             </div>
-          </div>
-        </div>
-
-        <div class="exploded-copy">
-          <div class="eyebrow">INSIDE EVERY CARD</div>
-          <h2>Engineered in layers.<br><em>Built to tap.</em></h2>
-          <p class="exploded-lede">Every Tap~N~Rate card pairs a tuned NFC antenna coil with a printed QR backup inside a sleek, durable profile. Scrub or select a layer to inspect the build.</p>
-
-          <div class="layer-list" id="layerList" role="group" aria-label="NFC card layers">
-            <button class="layer-item" type="button" data-layer-btn="4" aria-pressed="false">
-              <span class="layer-num">04</span>
-              <span class="layer-meta">
-                <span class="layer-title">Top Branded Face &amp; QR Backup</span>
-                <span class="layer-desc">Clean matte print finish featuring your call-to-action and a scannable fallback QR code.</span>
-              </span>
-            </button>
-            <button class="layer-item" type="button" data-layer-btn="3" aria-pressed="false">
-              <span class="layer-num">03</span>
-              <span class="layer-meta">
-                <span class="layer-title">Protective Laminate &amp; RF Field</span>
-                <span class="layer-desc">Sealed surface shield allowing 13.56 MHz contactless transmission without battery or app.</span>
-              </span>
-            </button>
-            <button class="layer-item" type="button" data-layer-btn="2" aria-pressed="false">
-              <span class="layer-num">02</span>
-              <span class="layer-meta">
-                <span class="layer-title">Copper NFC Coil &amp; Microchip</span>
-                <span class="layer-desc">Precision perimeter antenna wired to a pre-configured chip holding your destination link.</span>
-              </span>
-            </button>
-            <button class="layer-item" type="button" data-layer-btn="1" aria-pressed="false">
-              <span class="layer-num">01</span>
-              <span class="layer-meta">
-                <span class="layer-title">Weighted Base Core</span>
-                <span class="layer-desc">Rigid backing substrate engineered for everyday counter, table, and pocket durability.</span>
-              </span>
-            </button>
-          </div>
-
-          <div class="exploded-actions">
-            <a class="button button-dark" href="products.html">Explore card options <span aria-hidden="true">↗</span></a>
-            <a class="text-link" href="how-it-works.html">How setup works <span aria-hidden="true">→</span></a>
+            <a class="button button-dark explode-cta" href="products.html">Explore cards <span aria-hidden="true">↗</span></a>
           </div>
         </div>
       </div>
