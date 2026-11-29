@@ -1,32 +1,33 @@
-// Tap~N~Rate site settings — update this before publishing.
-const SITE_EMAIL = "YOUR_EMAIL@example.com"; // Replace with your real enquiry email.
+// Tap~N~Rate site settings — update SITE_EMAIL fallback & supabase-config.js before publishing.
+const SITE_EMAIL = "YOUR_EMAIL@example.com"; // Fallback enquiry email when Supabase is not configured.
+const CART_STORAGE_KEY = "tapnrate-cart";
+const THEME_STORAGE_KEY = "tapnrate-theme";
 
-const cart = [];
 const addTimers = new WeakMap();
 
 const cartOpen = document.getElementById("cartOpen");
-const cartClose = document.getElementById("cartClose");
 const cartCount = document.getElementById("cartCount");
-const drawerCount = document.getElementById("drawerCount");
-const cartDrawer = document.getElementById("cartDrawer");
-const cartOverlay = document.getElementById("cartOverlay");
-const cartItems = document.getElementById("cartItems");
-const cartEnquire = document.getElementById("cartEnquire");
 const cartLive = document.getElementById("cartLive");
-const formStatus = document.getElementById("formStatus");
+const productGrid = document.getElementById("productGrid");
+const catalogStatus = document.getElementById("catalogStatus");
+const bagItems = document.getElementById("bagItems");
+const bagTotalCount = document.getElementById("bagTotalCount");
+const bagEnquire = document.getElementById("bagEnquire");
+const clearBagBtn = document.getElementById("clearBag");
 const enquiryForm = document.getElementById("enquiryForm");
+const formStatus = document.getElementById("formStatus");
+const selectedBagBox = document.getElementById("selectedBagBox");
+const selectedBagList = document.getElementById("selectedBagList");
 const emailLink = document.getElementById("emailLink");
 const menuToggle = document.querySelector(".menu-toggle");
 const nav = document.querySelector(".main-nav");
-const backgroundRegions = document.querySelectorAll(".announcement, .site-header, main, .site-footer");
+const themeToggle = document.getElementById("themeToggle");
+const themeMeta = document.getElementById("themeMeta");
+const yearEl = document.getElementById("year");
+const colorSchemeQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
-let lastFocusedElement = null;
-
-document.getElementById("year").textContent = new Date().getFullYear();
-
-function isConfiguredEmail() {
-  const email = typeof SITE_EMAIL === "string" ? SITE_EMAIL.trim() : "";
-  return Boolean(email) && email !== "YOUR_EMAIL@example.com";
+if (yearEl) {
+  yearEl.textContent = new Date().getFullYear();
 }
 
 function escapeHtml(value) {
@@ -39,27 +40,99 @@ function escapeHtml(value) {
   }[char]));
 }
 
+function isConfiguredEmail() {
+  const email = typeof SITE_EMAIL === "string" ? SITE_EMAIL.trim() : "";
+  return Boolean(email) && email !== "YOUR_EMAIL@example.com";
+}
+
+function getSupabaseConfig() {
+  const cfg = window.TAPNRATE_CONFIG || {};
+  const url = typeof cfg.supabaseUrl === "string" ? cfg.supabaseUrl.trim().replace(/\/+$/, "") : "";
+  const anonKey = typeof cfg.supabaseAnonKey === "string" ? cfg.supabaseAnonKey.trim() : "";
+  const valid =
+    Boolean(url) &&
+    /^https?:\/\//i.test(url) &&
+    url !== "YOUR_SUPABASE_URL" &&
+    Boolean(anonKey) &&
+    anonKey !== "YOUR_SUPABASE_ANON_KEY";
+  return valid ? { url, anonKey } : null;
+}
+
+function getSupabaseHeaders(anonKey, extra = {}) {
+  const headers = { apikey: anonKey, ...extra };
+  if (!anonKey.startsWith("sb_")) {
+    headers.Authorization = `Bearer ${anonKey}`;
+  }
+  return headers;
+}
+
+function loadCart() {
+  try {
+    const raw = localStorage.getItem(CART_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(item => item && typeof item.name === "string" && item.name.trim() && Number.isInteger(item.qty) && item.qty > 0)
+      .map(item => ({ name: item.name.trim(), qty: item.qty }));
+  } catch {
+    return [];
+  }
+}
+
+let cart = loadCart();
+
+function saveCart() {
+  try {
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
+
 function getCartTotal() {
   return cart.reduce((sum, item) => sum + item.qty, 0);
 }
 
 function announceCart(message) {
-  cartLive.textContent = message;
+  if (cartLive) {
+    cartLive.textContent = message;
+  }
 }
 
-function updateCart() {
+function updateHeaderBadge() {
   const total = getCartTotal();
-  cartCount.textContent = total;
-  drawerCount.textContent = `(${total})`;
-  cartOpen.setAttribute("aria-label", `Open shopping bag, ${total} ${total === 1 ? "item" : "items"}`);
-  cartEnquire.disabled = total === 0;
+  if (cartCount) {
+    cartCount.textContent = total;
+  }
+  if (cartOpen) {
+    cartOpen.setAttribute("aria-label", `View shopping bag, ${total} ${total === 1 ? "item" : "items"}`);
+  }
+}
+
+function renderBagPage() {
+  const total = getCartTotal();
+  if (bagTotalCount) {
+    bagTotalCount.textContent = `${total} ${total === 1 ? "item" : "items"}`;
+  }
+  if (bagEnquire) {
+    bagEnquire.disabled = total === 0;
+  }
+  if (clearBagBtn) {
+    clearBagBtn.disabled = total === 0;
+  }
+  if (!bagItems) return;
 
   if (!cart.length) {
-    cartItems.innerHTML = '<p class="empty-cart">Your bag is currently empty.</p>';
+    bagItems.innerHTML = `
+      <div class="empty-bag-box">
+        <p>Your bag is currently empty.</p>
+        <a class="button button-dark" href="products.html">Browse products <span aria-hidden="true">↗</span></a>
+      </div>`;
     return;
   }
 
-  cartItems.innerHTML = cart.map((item, index) => {
+  bagItems.innerHTML = cart.map((item, index) => {
     const safeName = escapeHtml(item.name);
     return `
       <div class="cart-item">
@@ -77,229 +150,401 @@ function updateCart() {
   }).join("");
 }
 
-function setBackgroundInert(isInert) {
-  backgroundRegions.forEach(region => {
-    if ("inert" in region) {
-      region.inert = isInert;
-    }
-  });
+function syncCartUI() {
+  updateHeaderBadge();
+  renderBagPage();
+  renderSelectedBagSummary();
 }
 
-function getDrawerFocusable() {
-  return [...cartDrawer.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
-}
-
-function openCart() {
-  if (cartDrawer.classList.contains("open")) return;
-  lastFocusedElement = document.activeElement;
-  closeMobileNav();
-  cartDrawer.classList.add("open");
-  cartOverlay.classList.add("open");
-  cartDrawer.setAttribute("aria-hidden", "false");
-  cartOverlay.setAttribute("aria-hidden", "false");
-  document.body.classList.add("drawer-open");
-  setBackgroundInert(true);
-  cartClose.focus();
-}
-
-function closeCart() {
-  if (!cartDrawer.classList.contains("open")) return;
-  cartDrawer.classList.remove("open");
-  cartOverlay.classList.remove("open");
-  cartDrawer.setAttribute("aria-hidden", "true");
-  cartOverlay.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("drawer-open");
-  setBackgroundInert(false);
-  if (lastFocusedElement && lastFocusedElement.isConnected && typeof lastFocusedElement.focus === "function") {
-    lastFocusedElement.focus();
+function addToCart(productName) {
+  const existing = cart.find(item => item.name === productName);
+  if (existing) {
+    existing.qty += 1;
+  } else {
+    cart.push({ name: productName, qty: 1 });
   }
-  lastFocusedElement = null;
+  saveCart();
+  syncCartUI();
+  announceCart(`Added ${productName} to bag. ${getCartTotal()} items in bag.`);
 }
 
-function closeMobileNav() {
-  if (!nav.classList.contains("open")) return;
-  nav.classList.remove("open");
-  menuToggle.setAttribute("aria-expanded", "false");
+// Product Visual Templates (used when hydrating dynamic catalog from Supabase)
+function getProductVisualHtml(visualKey) {
+  const visuals = {
+    review: `
+      <div class="product-visual" aria-hidden="true">
+        <div class="visual-label">TAP TO REVIEW</div>
+        <div class="mock-card">
+          <div class="mock-brand">TAP~N~RATE</div>
+          <div class="mock-nfc">)))</div>
+          <div class="mock-foot"><b>Google Review</b><small>Tap or scan</small></div>
+          <div class="mock-qr"></div>
+        </div>
+        <div class="visual-shadow"></div>
+      </div>`,
+    qr: `
+      <div class="product-visual visual-qr" aria-hidden="true">
+        <div class="qr-poster">
+          <span>SCAN.</span>
+          <strong>Share<br>your experience.</strong>
+          <div class="qr-large"><i></i></div>
+          <small>YOUR REVIEW STARTS HERE</small>
+        </div>
+      </div>`,
+    custom: `
+      <div class="product-visual visual-custom" aria-hidden="true">
+        <div class="custom-card">
+          <span>YOUR BRAND.</span>
+          <b>ONE TAP<br>AWAY.</b>
+          <div class="custom-chip">NFC</div>
+        </div>
+        <div class="custom-card back">
+          <span>CONNECT<br>INSTANTLY</span>
+          <div class="custom-lines"></div>
+        </div>
+      </div>`,
+    digital: `
+      <div class="product-visual visual-digital" aria-hidden="true">
+        <div class="digital-phone">
+          <div class="digital-avatar">YN</div>
+          <b>Your Name</b>
+          <small>Business Professional</small>
+          <div class="digital-action">Save contact</div>
+          <div class="digital-links"><span>in</span><span>◎</span><span>↗</span></div>
+        </div>
+      </div>`,
+    bulk: `
+      <div class="product-visual visual-bulk" aria-hidden="true">
+        <div class="bulk-stack"><div></div><div></div><div></div><div></div></div>
+        <div class="bulk-tag">BUILT FOR<br>YOUR TEAM</div>
+      </div>`,
+    solutions: `
+      <div class="product-visual visual-solutions" aria-hidden="true">
+        <div class="solution-orb">✳</div>
+        <div class="solution-type">IDEAS INTO<br>EXPERIENCES.</div>
+        <div class="solution-caption">CUSTOM DIGITAL SOLUTIONS</div>
+      </div>`
+  };
+  return visuals[visualKey] || visuals.custom;
 }
 
-function sendEnquiry(subject, body) {
-  closeCart();
-  if (!isConfiguredEmail()) {
-    formStatus.textContent = "Before enquiries can be sent, replace YOUR_EMAIL@example.com in script.js with your business email.";
-    document.getElementById("contact").scrollIntoView({ behavior: "smooth" });
-    return false;
-  }
+async function loadSupabaseProducts() {
+  if (!productGrid) return;
+  const supabase = getSupabaseConfig();
+  if (!supabase) return;
 
-  const recipient = SITE_EMAIL.trim();
-  formStatus.textContent = "Opening your email app with your enquiry ready to send.";
-  window.location.href = `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  return true;
-}
-
-cartOpen.addEventListener("click", openCart);
-cartClose.addEventListener("click", closeCart);
-cartOverlay.addEventListener("click", closeCart);
-
-document.querySelectorAll(".add-cart").forEach(button => {
-  button.addEventListener("click", () => {
-    const productName = button.dataset.product;
-    const existing = cart.find(item => item.name === productName);
-    if (existing) {
-      existing.qty += 1;
-    } else {
-      cart.push({ name: productName, qty: 1 });
-    }
-    updateCart();
-    announceCart(`Added ${productName} to bag. ${getCartTotal()} items in bag.`);
-
-    const existingTimer = addTimers.get(button);
-    if (existingTimer) clearTimeout(existingTimer);
-    button.textContent = "Added ✓";
-    addTimers.set(button, setTimeout(() => {
-      button.textContent = "Add to cart";
-      addTimers.delete(button);
-    }, 1200));
-  });
-});
-
-cartItems.addEventListener("click", event => {
-  const inc = event.target.closest("[data-inc]");
-  const dec = event.target.closest("[data-dec]");
-  const remove = event.target.closest("[data-remove]");
-  if (!inc && !dec && !remove) return;
-
-  let index = -1;
-  let action = "";
-  if (inc) {
-    index = Number(inc.dataset.inc);
-    action = "inc";
-    cart[index].qty += 1;
-    announceCart(`Increased ${cart[index].name} quantity to ${cart[index].qty}.`);
-  } else if (dec) {
-    index = Number(dec.dataset.dec);
-    action = "dec";
-    const targetName = cart[index].name;
-    cart[index].qty -= 1;
-    if (cart[index].qty <= 0) {
-      cart.splice(index, 1);
-      announceCart(`Removed ${targetName} from bag.`);
-    } else {
-      announceCart(`Decreased ${targetName} quantity to ${cart[index].qty}.`);
-    }
-  } else if (remove) {
-    index = Number(remove.dataset.remove);
-    action = "remove";
-    const targetName = cart[index].name;
-    cart.splice(index, 1);
-    announceCart(`Removed ${targetName} from bag.`);
-  }
-
-  updateCart();
-
-  if (!cart.length) {
-    cartClose.focus();
-    return;
-  }
-
-  const nextIndex = Math.min(index, cart.length - 1);
-  const nextControl = cartItems.querySelector(`[data-${action}="${nextIndex}"]`)
-    || cartItems.querySelector(`[data-remove="${nextIndex}"]`);
-  if (nextControl) nextControl.focus();
-});
-
-document.querySelectorAll(".buy-now").forEach(button => {
-  button.addEventListener("click", () => {
-    const product = button.dataset.product;
-    sendEnquiry(
-      `Enquiry: ${product}`,
-      `Hello Tap~N~Rate,\n\nI am interested in: ${product}.\nPlease share the available options and pricing.\n\nThank you.`
+  try {
+    const response = await fetch(
+      `${supabase.url}/rest/v1/products?is_active=eq.true&select=slug,kicker,name,description,visual_key,is_featured&order=sort_order.asc`,
+      {
+        headers: getSupabaseHeaders(supabase.anonKey)
+      }
     );
-  });
-});
+    if (!response.ok) return;
+    const rows = await response.json();
+    if (!Array.isArray(rows) || !rows.length) return;
 
-cartEnquire.addEventListener("click", () => {
-  if (!cart.length) return;
-  const lines = cart.map(item => `- ${item.name}${item.qty > 1 ? ` (x${item.qty})` : ""}`).join("\n");
-  sendEnquiry(
-    "Enquiry about my Tap~N~Rate selection",
-    `Hello Tap~N~Rate,\n\nI am interested in:\n${lines}\n\nPlease share the available options and pricing.\n\nThank you.`
-  );
-});
-
-enquiryForm.addEventListener("submit", event => {
-  event.preventDefault();
-  const data = new FormData(event.currentTarget);
-  const name = String(data.get("name") || "").trim();
-  const email = String(data.get("email") || "").trim();
-  const interest = String(data.get("interest") || "").trim();
-  const message = String(data.get("message") || "").trim();
-
-  if (!name) {
-    formStatus.textContent = "Please enter your name.";
-    enquiryForm.elements.name.focus();
-    return;
+    productGrid.innerHTML = rows.map(row => {
+      const safeName = escapeHtml(row.name || "");
+      const safeKicker = escapeHtml(row.kicker || "");
+      const safeDesc = escapeHtml(row.description || "");
+      const featuredClass = row.is_featured ? " featured-product" : "";
+      return `
+        <article class="product-card${featuredClass}">
+          ${getProductVisualHtml(row.visual_key)}
+          <div class="product-info">
+            <div class="product-kicker">${safeKicker}</div>
+            <h2>${safeName}</h2>
+            <p>${safeDesc}</p>
+            <div class="product-actions">
+              <button class="button button-dark add-cart" type="button" data-product="${safeName}">Add to cart</button>
+              <button class="button button-outline buy-now" type="button" data-product="${safeName}">Buy now <span aria-hidden="true">↗</span></button>
+            </div>
+          </div>
+        </article>`;
+    }).join("");
+  } catch {
+    // Keep static fallback catalog if Supabase is unreachable.
   }
-  if (!email) {
-    formStatus.textContent = "Please enter your business email.";
-    enquiryForm.elements.email.focus();
-    return;
-  }
-  if (!interest) {
-    formStatus.textContent = "Please select a solution.";
-    enquiryForm.elements.interest.focus();
-    return;
-  }
+}
 
-  const body = `Hello Tap~N~Rate,\n\nName: ${name}\nBusiness email: ${email}\nInterested in: ${interest}\nMessage: ${message || "Not provided"}\n\nThank you.`;
-  sendEnquiry("New website enquiry", body);
-});
+if (productGrid) {
+  productGrid.addEventListener("click", event => {
+    const addBtn = event.target.closest(".add-cart");
+    if (addBtn) {
+      const productName = addBtn.dataset.product;
+      addToCart(productName);
 
-menuToggle.addEventListener("click", () => {
-  const open = nav.classList.toggle("open");
-  menuToggle.setAttribute("aria-expanded", String(open));
-});
+      if (catalogStatus) {
+        catalogStatus.innerHTML = `${escapeHtml(productName)} added to bag. <a href="bag.html">View bag ↗</a>`;
+      }
 
-nav.querySelectorAll("a").forEach(link => {
-  link.addEventListener("click", closeMobileNav);
-});
-
-document.addEventListener("keydown", event => {
-  if (event.key === "Escape") {
-    if (cartDrawer.classList.contains("open")) {
-      closeCart();
+      const existingTimer = addTimers.get(addBtn);
+      if (existingTimer) clearTimeout(existingTimer);
+      addBtn.textContent = "Added ✓";
+      addTimers.set(addBtn, setTimeout(() => {
+        addBtn.textContent = "Add to cart";
+        addTimers.delete(addBtn);
+      }, 1200));
       return;
     }
-    if (nav.classList.contains("open")) {
+
+    const buyBtn = event.target.closest(".buy-now");
+    if (buyBtn) {
+      const productName = buyBtn.dataset.product;
+      window.location.href = `contact.html?interest=${encodeURIComponent(productName)}`;
+    }
+  });
+
+  loadSupabaseProducts();
+}
+
+// Bag Page Actions
+if (bagItems) {
+  bagItems.addEventListener("click", event => {
+    const inc = event.target.closest("[data-inc]");
+    const dec = event.target.closest("[data-dec]");
+    const remove = event.target.closest("[data-remove]");
+    if (!inc && !dec && !remove) return;
+
+    let index = -1;
+    let action = "";
+    if (inc) {
+      index = Number(inc.dataset.inc);
+      action = "inc";
+      cart[index].qty += 1;
+      announceCart(`Increased ${cart[index].name} quantity to ${cart[index].qty}.`);
+    } else if (dec) {
+      index = Number(dec.dataset.dec);
+      action = "dec";
+      const targetName = cart[index].name;
+      cart[index].qty -= 1;
+      if (cart[index].qty <= 0) {
+        cart.splice(index, 1);
+        announceCart(`Removed ${targetName} from bag.`);
+      } else {
+        announceCart(`Decreased ${targetName} quantity to ${cart[index].qty}.`);
+      }
+    } else if (remove) {
+      index = Number(remove.dataset.remove);
+      action = "remove";
+      const targetName = cart[index].name;
+      cart.splice(index, 1);
+      announceCart(`Removed ${targetName} from bag.`);
+    }
+
+    saveCart();
+    syncCartUI();
+
+    if (cart.length) {
+      const nextIndex = Math.min(index, cart.length - 1);
+      const nextControl = bagItems.querySelector(`[data-${action}="${nextIndex}"]`)
+        || bagItems.querySelector(`[data-remove="${nextIndex}"]`);
+      if (nextControl) nextControl.focus();
+    }
+  });
+}
+
+if (clearBagBtn) {
+  clearBagBtn.addEventListener("click", () => {
+    if (!cart.length) return;
+    cart = [];
+    saveCart();
+    syncCartUI();
+    announceCart("Bag cleared.");
+  });
+}
+
+if (bagEnquire) {
+  bagEnquire.addEventListener("click", () => {
+    if (!cart.length) return;
+    window.location.href = "contact.html?from=bag";
+  });
+}
+
+// Contact Page: Query Param Prefill, Bag Summary, & Supabase Submission
+function renderSelectedBagSummary() {
+  if (!selectedBagBox || !selectedBagList) return;
+  if (!cart.length) {
+    selectedBagBox.hidden = true;
+    selectedBagList.innerHTML = "";
+    return;
+  }
+  selectedBagBox.hidden = false;
+  selectedBagList.innerHTML = cart
+    .map(item => `<li>${escapeHtml(item.name)}${item.qty > 1 ? ` (×${item.qty})` : ""}</li>`)
+    .join("");
+}
+
+function setFormStatus(message, type = "") {
+  if (!formStatus) return;
+  formStatus.textContent = message;
+  formStatus.classList.remove("is-error", "is-success");
+  if (type) {
+    formStatus.classList.add(type === "error" ? "is-error" : "is-success");
+  }
+}
+
+function prefillContactForm() {
+  if (!enquiryForm) return;
+  const params = new URLSearchParams(window.location.search);
+  const interestParam = (params.get("interest") || "").trim();
+  const fromBag = params.get("from") === "bag";
+  const select = enquiryForm.elements.interest;
+
+  if (interestParam && select) {
+    const matched = [...select.options].find(opt => opt.value === interestParam || opt.textContent === interestParam);
+    if (matched) {
+      select.value = matched.value || matched.textContent;
+    }
+  } else if (fromBag && cart.length && select) {
+    if (cart.length === 1) {
+      const single = cart[0].name;
+      const matched = [...select.options].find(opt => opt.value === single || opt.textContent === single);
+      select.value = matched ? (matched.value || matched.textContent) : "Selected items from bag";
+    } else {
+      select.value = "Selected items from bag";
+    }
+  }
+}
+
+async function submitEnquiryToSupabase(payload) {
+  const supabase = getSupabaseConfig();
+  if (!supabase) return { handled: false };
+
+  const response = await fetch(`${supabase.url}/rest/v1/enquiries`, {
+    method: "POST",
+    headers: getSupabaseHeaders(supabase.anonKey, {
+      "Content-Type": "application/json",
+      Prefer: "return=minimal"
+    }),
+    body: JSON.stringify(payload)
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new Error(text || `Request failed with status ${response.status}`);
+  }
+  return { handled: true };
+}
+
+if (enquiryForm) {
+  prefillContactForm();
+
+  const submitBtn = enquiryForm.querySelector('button[type="submit"]');
+  const defaultBtnHtml = submitBtn ? submitBtn.innerHTML : "";
+
+  enquiryForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const name = String(data.get("name") || "").trim();
+    const email = String(data.get("email") || "").trim();
+    const interest = String(data.get("interest") || "").trim();
+    const message = String(data.get("message") || "").trim();
+
+    if (!name) {
+      setFormStatus("Please enter your name.", "error");
+      enquiryForm.elements.name.focus();
+      return;
+    }
+    if (!email || !email.includes("@")) {
+      setFormStatus("Please enter a valid business email.", "error");
+      enquiryForm.elements.email.focus();
+      return;
+    }
+    if (!interest) {
+      setFormStatus("Please select a solution.", "error");
+      enquiryForm.elements.interest.focus();
+      return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const attachedItems = cart.map(item => ({ name: item.name, qty: item.qty }));
+    const supabase = getSupabaseConfig();
+
+    if (supabase) {
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Sending enquiry...";
+      }
+      setFormStatus("Submitting your enquiry...");
+
+      try {
+        await submitEnquiryToSupabase({
+          customer_name: name,
+          customer_email: email,
+          interest,
+          selected_items: attachedItems,
+          message: message || null,
+          source_page: params.get("from") === "bag" ? "bag" : "contact"
+        });
+
+        enquiryForm.reset();
+        if (attachedItems.length) {
+          cart = [];
+          saveCart();
+          syncCartUI();
+        }
+        setFormStatus("Thank you! Your enquiry has been saved and we will get back to you soon.", "success");
+      } catch {
+        const fallbackHint = isConfiguredEmail()
+          ? ` You can also email us directly at ${SITE_EMAIL.trim()}.`
+          : "";
+        setFormStatus(`Could not send your enquiry right now. Please try again.${fallbackHint}`, "error");
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = defaultBtnHtml;
+        }
+      }
+      return;
+    }
+
+    if (!isConfiguredEmail()) {
+      setFormStatus(
+        "Configure Supabase credentials in supabase-config.js (or replace YOUR_EMAIL@example.com in script.js) to send enquiries.",
+        "error"
+      );
+      return;
+    }
+
+    const bagSection = attachedItems.length
+      ? `\n\nSelected items:\n${attachedItems.map(i => `- ${i.name}${i.qty > 1 ? ` (x${i.qty})` : ""}`).join("\n")}`
+      : "";
+    const body = `Hello Tap~N~Rate,\n\nName: ${name}\nBusiness email: ${email}\nInterested in: ${interest}\nMessage: ${message || "Not provided"}${bagSection}\n\nThank you.`;
+    setFormStatus("Opening your email app with your enquiry ready to send.", "success");
+    window.location.href = `mailto:${SITE_EMAIL.trim()}?subject=${encodeURIComponent("New website enquiry")}&body=${encodeURIComponent(body)}`;
+  });
+}
+
+// Mobile Navigation
+function closeMobileNav() {
+  if (!nav || !nav.classList.contains("open")) return;
+  nav.classList.remove("open");
+  if (menuToggle) {
+    menuToggle.setAttribute("aria-expanded", "false");
+  }
+}
+
+if (menuToggle && nav) {
+  menuToggle.addEventListener("click", () => {
+    const open = nav.classList.toggle("open");
+    menuToggle.setAttribute("aria-expanded", String(open));
+  });
+
+  nav.querySelectorAll("a").forEach(link => {
+    link.addEventListener("click", closeMobileNav);
+  });
+
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && nav.classList.contains("open")) {
       closeMobileNav();
       menuToggle.focus();
     }
-    return;
-  }
+  });
+}
 
-  if (event.key === "Tab" && cartDrawer.classList.contains("open")) {
-    const focusable = getDrawerFocusable();
-    if (!focusable.length) {
-      event.preventDefault();
-      cartDrawer.focus();
-      return;
-    }
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && (document.activeElement === first || !cartDrawer.contains(document.activeElement))) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-});
-
-const THEME_STORAGE_KEY = "tapnrate-theme";
-const themeToggle = document.getElementById("themeToggle");
-const themeMeta = document.getElementById("themeMeta");
-const colorSchemeQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-
+// Theme Toggle
 function getStoredTheme() {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -353,10 +598,19 @@ if (colorSchemeQuery) {
 
 applyTheme(getStoredTheme() || (colorSchemeQuery && colorSchemeQuery.matches ? "dark" : "light"));
 
-if (isConfiguredEmail()) {
+if (emailLink && isConfiguredEmail()) {
   const configured = SITE_EMAIL.trim();
   emailLink.href = `mailto:${configured}`;
   emailLink.textContent = configured;
 }
 
-updateCart();
+window.addEventListener("storage", event => {
+  if (event.key === CART_STORAGE_KEY) {
+    cart = loadCart();
+    syncCartUI();
+  } else if (event.key === THEME_STORAGE_KEY && (event.newValue === "dark" || event.newValue === "light")) {
+    applyTheme(event.newValue);
+  }
+});
+
+syncCartUI();
