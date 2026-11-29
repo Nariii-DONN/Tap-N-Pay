@@ -1148,6 +1148,7 @@ syncCartUI();
 // Firebase Authentication & Cloud Firestore Account Flow (login.html, signup.html & header sync)
 function formatFirebaseAuthError(error) {
   const code = error && typeof error.code === "string" ? error.code : "";
+  const host = window.location && window.location.hostname ? ` (${window.location.hostname})` : "";
   const map = {
     "app/file-protocol": "Firebase Authentication requires an http:// or https:// server (not a local file:// URL).",
     "auth/invalid-email": "Please enter a valid email address.",
@@ -1161,7 +1162,7 @@ function formatFirebaseAuthError(error) {
     "auth/popup-closed-by-user": "Google sign-in was closed before completion.",
     "auth/popup-blocked": "Popup was blocked by your browser. Please allow popups or sign in with email.",
     "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase Authentication.",
-    "auth/unauthorized-domain": "This domain is not added under Firebase Authentication Authorized Domains.",
+    "auth/unauthorized-domain": `This domain${host} is not added under Firebase Authentication Authorized Domains.`,
     "auth/network-request-failed": "Network error connecting to Firebase. Please check your connection."
   };
   return map[code] || "Could not complete authentication. Please verify your details and try again.";
