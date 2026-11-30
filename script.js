@@ -476,7 +476,7 @@ function addToCart(productName) {
   announceCart(`Added ${productName} to bag. ${getCartTotal()} items in bag.`);
 }
 
-// Product Visual Templates (used when hydrating dynamic catalog from Supabase)
+// Product Visual Templates (used when hydrating dynamic catalog from Firestore)
 function getProductVisualHtml(visualKey) {
   const visuals = {
     review: `
@@ -672,7 +672,7 @@ if (bagEnquire) {
   });
 }
 
-// Contact Page: Query Param Prefill, Bag Summary, & Supabase Submission
+// Contact Page: Query Param Prefill, Bag Summary, & Firestore Submission
 function renderSelectedBagSummary() {
   if (!selectedBagBox || !selectedBagList) return;
   if (!cart.length) {

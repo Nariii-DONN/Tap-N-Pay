@@ -33,7 +33,7 @@ A responsive multi-page static website built with plain HTML, CSS, and JavaScrip
 There is no payment gateway required. Guests can build a selection locally, and signed-in, email-verified users sync their bounded bag (`users/{uid}.bagJson`) in Firestore (defaulting to tab-scoped `SESSION` auth persistence unless "Keep me signed in" is checked, and wiping local cache on sign-out). Submitted enquiries insert into Cloud Firestore `enquiries` (or fall back to `mailto:`). Verified signed-in users automatically attach their `uid` so they can view past enquiries in their account view (`login.html`).
 
 ## Publish to Vercel
-Push this repository to GitHub and import it into Vercel (**Framework Preset: Other**, no build command or env vars required). `vercel.json` configures strict CSP and security headers, and `.vercelignore` excludes `README.md`, `.gitignore`, `firebase/`, `supabase/`, and `supabase-config.js` from the public deployment.
+Push this repository to GitHub and import it into Vercel (**Framework Preset: Other**, no build command or env vars required). `vercel.json` configures strict CSP and security headers, and `.vercelignore` excludes `README.md`, `.gitignore`, and `firebase/` from the public deployment.
 
 ## Product images
 The product visuals are lightweight CSS illustrations, so there are no external image dependencies. Replace them with real product photography when available for the most authentic product presentation.
