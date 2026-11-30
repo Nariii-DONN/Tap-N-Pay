@@ -68,6 +68,8 @@ function getFirebaseConfig() {
   const storageBucket = typeof cfg.storageBucket === "string" ? cfg.storageBucket.trim() : "";
   const messagingSenderId = typeof cfg.messagingSenderId === "string" ? cfg.messagingSenderId.trim() : "";
   const appCheckSiteKey = typeof cfg.appCheckSiteKey === "string" ? cfg.appCheckSiteKey.trim() : "";
+  const rawProvider = typeof cfg.appCheckProvider === "string" ? cfg.appCheckProvider.trim().toLowerCase() : "";
+  const appCheckProvider = rawProvider === "enterprise" ? "enterprise" : "v3";
 
   const isPlaceholder = val => !val || val.startsWith("YOUR_");
   if (isPlaceholder(apiKey) || isPlaceholder(authDomain) || isPlaceholder(projectId) || isPlaceholder(appId)) {
@@ -80,6 +82,7 @@ function getFirebaseConfig() {
     storageBucket,
     messagingSenderId,
     appId,
+    appCheckProvider,
     appCheckSiteKey: isPlaceholder(appCheckSiteKey) ? "" : appCheckSiteKey
   };
 }
