@@ -1425,7 +1425,7 @@ function formatFirebaseAuthError(error, appCheckError = null) {
     "auth/too-many-requests": "Too many attempts. Please wait a moment and try again.",
     "auth/popup-closed-by-user": "Google sign-in was closed before completion.",
     "auth/cancelled-popup-request": "Sign-in popup was cancelled. Please try again.",
-    "auth/popup-blocked": "Popup was blocked by your browser. Please allow popups or sign in with email.",
+    "auth/popup-blocked": "Popup was blocked by your browser. Please allow popups for this site and click Continue with Google again, or sign in with email.",
     "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase Authentication.",
     "auth/unauthorized-domain": `This domain${host} is not added under Firebase Authentication Authorized Domains.`,
     "auth/firebase-app-check-token-is-invalid": `App Check token was rejected${host}. Make sure firebase-config.js matches your Firebase App Check provider (reCAPTCHA Enterprise/v3) and this domain is allowed.`,
@@ -1804,7 +1804,51 @@ async function initFirebaseAuthAndAccount() {
     renderAccountEnquiries(runtime, user);
   }
 
+  let readyRuntime = null;
+  let appliedRememberMode = null;
+  let persistencePromise = null;
+  let googleWarmupStarted = false;
+
+  async function applyAuthPersistence(runtime, remember) {
+    const mode = Boolean(remember);
+    if (!runtime || (appliedRememberMode === mode && !persistencePromise)) return;
+    if (persistencePromise && appliedRememberMode === mode) {
+      await persistencePromise;
+      return;
+    }
+    const task = runtime.authMod.setPersistence(runtime.auth, mode)
+      .then(() => {
+        appliedRememberMode = mode;
+      })
+      .finally(() => {
+        if (persistencePromise === task) persistencePromise = null;
+      });
+    appliedRememberMode = mode;
+    persistencePromise = task;
+    await task;
+  }
+
+  function warmupGooglePopupAuth(runtime) {
+    if (!runtime || !googleAuthBtn || googleWarmupStarted) return;
+    googleWarmupStarted = true;
+    if (runtime.appCheck && typeof runtime.appCheck.getToken === "function") {
+      runtime.appCheck.getToken(false).catch(() => {});
+    }
+    const delegate = runtime.auth && runtime.auth._delegate;
+    const resolver = delegate && delegate._popupRedirectResolver;
+    if (resolver && typeof resolver._initialize === "function") {
+      resolver._initialize(delegate)
+        .then(() => {
+          if (typeof resolver._originValidation === "function") {
+            return resolver._originValidation(delegate);
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
   async function requireReadyRuntime() {
+    if (readyRuntime) return readyRuntime;
     if (!getFirebaseConfig()) {
       setStatusElement(
         authStatus,
@@ -1814,7 +1858,9 @@ async function initFirebaseAuthAndAccount() {
       return null;
     }
     try {
-      return await loadFirebaseRuntime();
+      const runtime = await loadFirebaseRuntime();
+      if (runtime) readyRuntime = runtime;
+      return runtime;
     } catch (error) {
       setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
       return null;
@@ -1849,7 +1895,7 @@ async function initFirebaseAuthAndAccount() {
       setStatusElement(authStatus, "Signing you in...");
       const remember = Boolean(rememberMeCheckbox && rememberMeCheckbox.checked);
       try {
-        await runtime.authMod.setPersistence(runtime.auth, remember);
+        await applyAuthPersistence(runtime, remember);
         const cred = await runtime.authMod.signInWithEmailAndPassword(runtime.auth, email, password);
         setActiveSessionUid(cred.user.uid, remember);
         await ensureUserProfile(runtime, cred.user, { provider: "password" }, false).catch(() => {});
@@ -1919,7 +1965,7 @@ async function initFirebaseAuthAndAccount() {
       pendingSignupProfile = { fullName, businessName, email, provider: "password" };
       savePendingSignupMeta(pendingSignupProfile);
       try {
-        await runtime.authMod.setPersistence(runtime.auth, false);
+        await applyAuthPersistence(runtime, false);
         const cred = await runtime.authMod.createUserWithEmailAndPassword(runtime.auth, email, password);
         setActiveSessionUid(cred.user.uid, false);
         await runtime.authMod.updateProfile(cred.user, { displayName: fullName });
@@ -1943,19 +1989,44 @@ async function initFirebaseAuthAndAccount() {
     });
   }
 
+  if (rememberMeCheckbox) {
+    rememberMeCheckbox.addEventListener("change", () => {
+      if (readyRuntime && !currentFirebaseUser) {
+        applyAuthPersistence(readyRuntime, Boolean(rememberMeCheckbox.checked)).catch(() => {});
+      }
+    });
+  }
+
   if (googleAuthBtn) {
     const defaultGoogleHtml = googleAuthBtn.innerHTML;
     googleAuthBtn.addEventListener("click", async () => {
-      const runtime = await requireReadyRuntime();
-      if (!runtime) return;
-
       const remember = Boolean(rememberMeCheckbox && rememberMeCheckbox.checked);
-      setButtonBusy(googleAuthBtn, true, "Connecting to Google...", defaultGoogleHtml);
-      setStatusElement(authStatus, "Opening Google sign-in...");
+      let runtime = readyRuntime;
+      let popupPromise = null;
+
       try {
-        await runtime.authMod.setPersistence(runtime.auth, remember);
-        const provider = new runtime.authMod.GoogleAuthProvider();
-        const cred = await runtime.authMod.signInWithPopup(runtime.auth, provider);
+        // Call signInWithPopup synchronously in the click call stack when runtime and persistence
+        // are already warmed so browser transient user activation does not expire before window.open().
+        if (runtime && appliedRememberMode === remember && !persistencePromise) {
+          const provider = new runtime.authMod.GoogleAuthProvider();
+          popupPromise = runtime.authMod.signInWithPopup(runtime.auth, provider);
+        }
+
+        if (!popupPromise && !runtime) {
+          runtime = await requireReadyRuntime();
+          if (!runtime) return;
+        }
+
+        setButtonBusy(googleAuthBtn, true, "Connecting to Google...", defaultGoogleHtml);
+        setStatusElement(authStatus, "Opening Google sign-in...");
+
+        if (!popupPromise) {
+          await applyAuthPersistence(runtime, remember);
+          const provider = new runtime.authMod.GoogleAuthProvider();
+          popupPromise = runtime.authMod.signInWithPopup(runtime.auth, provider);
+        }
+
+        const cred = await popupPromise;
         setActiveSessionUid(cred.user.uid, remember);
         await ensureUserProfile(runtime, cred.user, { provider: "google" }, false).catch(() => {});
         const nextUrl = getSafeRedirectTarget();
@@ -2089,7 +2160,12 @@ async function initFirebaseAuthAndAccount() {
       const runtime = await loadFirebaseRuntime().catch(() => null);
       if (!runtime) return;
       await runtime.authMod.signOut(runtime.auth);
+      appliedRememberMode = null;
+      persistencePromise = null;
       resetSessionBagToGuest(prevUid);
+      if (googleAuthBtn) {
+        applyAuthPersistence(runtime, Boolean(rememberMeCheckbox && rememberMeCheckbox.checked)).catch(() => {});
+      }
       setStatusElement(authStatus, "You have been signed out.", "success");
     });
   }
@@ -2098,6 +2174,10 @@ async function initFirebaseAuthAndAccount() {
     loadFirebaseRuntime()
       .then(runtime => {
         if (!runtime) return;
+        readyRuntime = runtime;
+        if (googleAuthBtn) {
+          warmupGooglePopupAuth(runtime);
+        }
         runtime.authMod.onAuthStateChanged(runtime.auth, async user => {
           updateHeaderAuthUI(user);
           if (user) {
@@ -2109,6 +2189,9 @@ async function initFirebaseAuthAndAccount() {
             const prevUid = getActiveCartUid();
             if (prevUid) {
               resetSessionBagToGuest(prevUid);
+            }
+            if (googleAuthBtn && appliedRememberMode === null) {
+              applyAuthPersistence(runtime, Boolean(rememberMeCheckbox && rememberMeCheckbox.checked)).catch(() => {});
             }
             if (authForm && authAccountView) {
               authForm.hidden = false;
