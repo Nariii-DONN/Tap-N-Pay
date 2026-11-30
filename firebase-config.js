@@ -11,5 +11,5 @@ window.TAPNRATE_FIREBASE_CONFIG = {
   appId: "1:456969791345:web:98af632afcfc651512b8d0",
   measurementId: "G-K4WSJQXGT9",
   // Optional: paste your reCAPTCHA v3 site key from Firebase Console -> App Check to stop bot spam.
-  appCheckSiteKey: ""
+  appCheckSiteKey: "6LcW5zguAAAAAAL1Q9HlQSZVv1yTcXil6kUPtX9x"
 };

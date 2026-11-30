@@ -130,7 +130,8 @@ function loadScriptWithSRI(entry) {
     });
     script.addEventListener("error", () => {
       loadedExternalScripts.delete(entry.url);
-      reject(new Error(`Failed to load ${entry.url}`));
+      if (script.parentNode) script.parentNode.removeChild(script);
+      reject(Object.assign(new Error(`Failed to load ${entry.url}`), { code: "app/sdk-load-failed" }));
     });
     document.head.appendChild(script);
   });
@@ -1362,8 +1363,15 @@ syncCartUI();
 function formatFirebaseAuthError(error) {
   const code = error && typeof error.code === "string" ? error.code : "";
   const host = window.location && window.location.hostname ? ` (${window.location.hostname})` : "";
+  if (code.startsWith("auth/requests-from-referer")) {
+    return `Requests from${host || " this domain"} are blocked by Google Cloud API key referrer restrictions.`;
+  }
+  if (code.startsWith("appCheck/")) {
+    return `App Check verification failed (${code}). Confirm your reCAPTCHA v3 domains and Firebase App Check setup.`;
+  }
   const map = {
     "app/file-protocol": "Firebase Authentication requires an http:// or https:// server (not a local file:// URL).",
+    "app/sdk-load-failed": "Could not load Firebase scripts. Check your connection, ad blocker, or browser security settings.",
     "auth/invalid-email": "Please enter a valid email address.",
     "auth/user-disabled": "This account has been disabled. Please contact support.",
     "auth/user-token-expired": "Your session expired. Please sign in again.",
@@ -1372,15 +1380,25 @@ function formatFirebaseAuthError(error) {
     "auth/wrong-password": "Incorrect email or password.",
     "auth/invalid-credential": "Incorrect email or password.",
     "auth/email-already-in-use": "An account with this email already exists. Try signing in instead.",
+    "auth/account-exists-with-different-credential": "An account already exists with this email using a different sign-in method.",
     "auth/weak-password": "Password must be at least 6 characters long.",
     "auth/too-many-requests": "Too many attempts. Please wait a moment and try again.",
     "auth/popup-closed-by-user": "Google sign-in was closed before completion.",
+    "auth/cancelled-popup-request": "Sign-in popup was cancelled. Please try again.",
     "auth/popup-blocked": "Popup was blocked by your browser. Please allow popups or sign in with email.",
     "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase Authentication.",
     "auth/unauthorized-domain": `This domain${host} is not added under Firebase Authentication Authorized Domains.`,
+    "auth/firebase-app-check-token-is-invalid": `App Check token was rejected${host}. Make sure firebase-config.js has the reCAPTCHA v3 site key and this domain is allowed.`,
+    "auth/app-check-token-is-invalid": `App Check token was rejected${host}. Make sure firebase-config.js has the reCAPTCHA v3 site key and this domain is allowed.`,
+    "auth/api-key-not-valid": "Firebase API key is invalid or blocked for Identity Toolkit in Google Cloud Console.",
+    "auth/api-key-not-valid.-please-pass-a-valid-api-key.": "Firebase API key is invalid or blocked for Identity Toolkit in Google Cloud Console.",
+    "auth/internal-error": `Authentication error${host}. Check Firebase Authorized Domains, API key restrictions, and App Check.`,
     "auth/network-request-failed": "Network error connecting to Firebase. Please check your connection."
   };
-  return map[code] || "Could not complete authentication. Please verify your details and try again.";
+  if (map[code]) return map[code];
+  return code
+    ? `Could not complete authentication (${code}). Please verify your details and try again.`
+    : "Could not complete authentication. Please verify your details and try again.";
 }
 
 function getSafeRedirectTarget() {
