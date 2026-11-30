@@ -148,32 +148,26 @@ let appCheckActivated = false;
 function buildFirebaseRuntimeFromGlobal(fb, cfg) {
   const existingApps = fb.apps || [];
   const app = existingApps.length ? fb.app() : fb.initializeApp(cfg);
+  let appCheck = null;
 
-  if (cfg.appCheckSiteKey && !appCheckActivated && typeof fb.appCheck === "function") {
-    try {
-      const providerMode = String(cfg.appCheckProvider || "v3").trim().toLowerCase();
-      const provider =
-        providerMode === "enterprise" && typeof fb.appCheck.ReCaptchaEnterpriseProvider === "function"
-          ? new fb.appCheck.ReCaptchaEnterpriseProvider(cfg.appCheckSiteKey)
-          : (typeof fb.appCheck.ReCaptchaV3Provider === "function"
-              ? new fb.appCheck.ReCaptchaV3Provider(cfg.appCheckSiteKey)
-              : cfg.appCheckSiteKey);
-      const appCheck = fb.appCheck(app);
-      appCheck.activate(provider, true);
-      if (typeof appCheck.onTokenChanged === "function") {
-        appCheck.onTokenChanged(
-          () => {
-            buildFirebaseRuntimeFromGlobal.lastAppCheckError = null;
-          },
-          (err) => {
-            buildFirebaseRuntimeFromGlobal.lastAppCheckError = err || null;
-          }
-        );
+  if (cfg.appCheckSiteKey && typeof fb.appCheck === "function") {
+    appCheck = fb.appCheck(app);
+    if (!appCheckActivated) {
+      try {
+        const providerMode = String(cfg.appCheckProvider || "v3").trim().toLowerCase();
+        const provider =
+          providerMode === "enterprise" && typeof fb.appCheck.ReCaptchaEnterpriseProvider === "function"
+            ? new fb.appCheck.ReCaptchaEnterpriseProvider(cfg.appCheckSiteKey)
+            : (typeof fb.appCheck.ReCaptchaV3Provider === "function"
+                ? new fb.appCheck.ReCaptchaV3Provider(cfg.appCheckSiteKey)
+                : cfg.appCheckSiteKey);
+        appCheck.activate(provider, true);
+        buildFirebaseRuntimeFromGlobal.lastAppCheckError = null;
+        appCheckActivated = true;
+      } catch (err) {
+        buildFirebaseRuntimeFromGlobal.lastAppCheckError = err || null;
+        // Ignore App Check initialization warnings in unsupported/local environments.
       }
-      appCheckActivated = true;
-    } catch (err) {
-      buildFirebaseRuntimeFromGlobal.lastAppCheckError = err || null;
-      // Ignore App Check initialization warnings in unsupported/local environments.
     }
   }
 
@@ -221,7 +215,7 @@ function buildFirebaseRuntimeFromGlobal(fb, cfg) {
     serverTimestamp: () => fb.firestore.FieldValue.serverTimestamp()
   };
 
-  return { app, auth, db, authMod, dbMod };
+  return { app, auth, db, appCheck, authMod, dbMod };
 }
 
 async function loadFirebaseRuntime() {
@@ -1379,14 +1373,38 @@ initExplodedCard();
 syncCartUI();
 
 // Firebase Authentication & Cloud Firestore Account Flow (login.html, signup.html & header sync)
-function formatFirebaseAuthError(error) {
+function extractAppCheckHttpStatus(acErr) {
+  if (!acErr) return null;
+  const rawStatus = acErr.customData && acErr.customData.httpStatus;
+  if (Number.isFinite(Number(rawStatus)) && Number(rawStatus) >= 400) {
+    return Number(rawStatus);
+  }
+  const msg = typeof acErr.message === "string" ? acErr.message : "";
+  const match = msg.match(/(?:previous\s+|^\s*)(\d{3})\s+error\b/i);
+  return match ? Number(match[1]) : null;
+}
+
+function formatAppCheckDiagnostic(acErr, host) {
+  const acCode = (acErr && typeof acErr.code === "string" && acErr.code) || "appCheck/error";
+  const httpStatus = extractAppCheckHttpStatus(acErr);
+  if (httpStatus === 403) {
+    return `Firebase App Check rejected attestation${host} (${acCode}, HTTP 403). Confirm the reCAPTCHA Enterprise site key in firebase-config.js matches Firebase Console -> App Check, belongs to this GCP project, and allows this domain.`;
+  }
+  if (httpStatus === 400) {
+    return `Firebase App Check rejected token exchange${host} (${acCode}, HTTP 400). Confirm your Web App ID is registered with the matching reCAPTCHA provider in Firebase Console -> App Check.`;
+  }
+  const statusDetail = httpStatus ? `, HTTP ${httpStatus}` : "";
+  return `Authentication blocked by Firebase App Check${host} (${acCode}${statusDetail}). Verify your reCAPTCHA key and App Check provider settings.`;
+}
+
+function formatFirebaseAuthError(error, appCheckError = null) {
   const code = error && typeof error.code === "string" ? error.code : "";
   const host = window.location && window.location.hostname ? ` (${window.location.hostname})` : "";
   if (code.startsWith("auth/requests-from-referer")) {
     return `Requests from${host || " this domain"} are blocked by Google Cloud API key referrer restrictions.`;
   }
   if (code.startsWith("appCheck/")) {
-    return `App Check verification failed (${code}). Confirm your reCAPTCHA Enterprise/v3 domains and Firebase App Check setup.`;
+    return formatAppCheckDiagnostic(error, host);
   }
   const map = {
     "app/file-protocol": "Firebase Authentication requires an http:// or https:// server (not a local file:// URL).",
@@ -1415,18 +1433,40 @@ function formatFirebaseAuthError(error) {
     "auth/network-request-failed": "Network error connecting to Firebase. Please check your connection."
   };
   const normalizedCode = code.replace(/\.+$/, "");
-  if (normalizedCode === "auth/internal-error") {
-    const acErr = buildFirebaseRuntimeFromGlobal.lastAppCheckError;
-    if (acErr) {
-      const acCode = acErr.code || "appCheck/error";
-      return `Authentication blocked by Firebase App Check${host} (${acCode}). Verify your reCAPTCHA key and App Check provider settings.`;
-    }
+  const acErr = appCheckError || buildFirebaseRuntimeFromGlobal.lastAppCheckError;
+  if (
+    acErr
+    && (normalizedCode === "auth/internal-error"
+      || normalizedCode === "auth/firebase-app-check-token-is-invalid"
+      || normalizedCode === "auth/app-check-token-is-invalid")
+  ) {
+    return formatAppCheckDiagnostic(acErr, host);
   }
   if (map[code]) return map[code];
   if (map[normalizedCode]) return map[normalizedCode];
   return code
     ? `Could not complete authentication (${code}). Please verify your details and try again.`
     : "Could not complete authentication. Please verify your details and try again.";
+}
+
+async function resolveFirebaseAuthError(runtime, error) {
+  const rawCode = error && typeof error.code === "string" ? error.code.replace(/\.+$/, "") : "";
+  let acError = buildFirebaseRuntimeFromGlobal.lastAppCheckError || null;
+  const appCheckRelated =
+    rawCode === "auth/internal-error"
+    || rawCode === "auth/firebase-app-check-token-is-invalid"
+    || rawCode === "auth/app-check-token-is-invalid";
+  if (appCheckRelated && runtime && runtime.appCheck && typeof runtime.appCheck.getToken === "function") {
+    try {
+      await runtime.appCheck.getToken(false);
+      buildFirebaseRuntimeFromGlobal.lastAppCheckError = null;
+      acError = null;
+    } catch (err) {
+      acError = err || null;
+      buildFirebaseRuntimeFromGlobal.lastAppCheckError = acError;
+    }
+  }
+  return formatFirebaseAuthError(error, acError);
 }
 
 function getSafeRedirectTarget() {
@@ -1817,7 +1857,7 @@ async function initFirebaseAuthAndAccount() {
         }
         setStatusElement(authStatus, "Signed in successfully.", "success");
       } catch (error) {
-        setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
+        setStatusElement(authStatus, await resolveFirebaseAuthError(runtime, error), "error");
       } finally {
         setButtonBusy(submitBtn, false, "", defaultBtnHtml);
       }
@@ -1892,7 +1932,7 @@ async function initFirebaseAuthAndAccount() {
         setStatusElement(authStatus, "Account created! Check your email for a verification link.", "success");
       } catch (error) {
         savePendingSignupMeta(null);
-        setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
+        setStatusElement(authStatus, await resolveFirebaseAuthError(runtime, error), "error");
       } finally {
         pendingSignupProfile = null;
         setButtonBusy(submitBtn, false, "", defaultBtnHtml);
@@ -1922,7 +1962,7 @@ async function initFirebaseAuthAndAccount() {
         }
         setStatusElement(authStatus, "Signed in with Google.", "success");
       } catch (error) {
-        setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
+        setStatusElement(authStatus, await resolveFirebaseAuthError(runtime, error), "error");
       } finally {
         setButtonBusy(googleAuthBtn, false, "", defaultGoogleHtml);
       }
@@ -1945,7 +1985,7 @@ async function initFirebaseAuthAndAccount() {
         await runtime.authMod.sendPasswordResetEmail(runtime.auth, email);
         setStatusElement(authStatus, `Password reset link sent to ${email}.`, "success");
       } catch (error) {
-        setStatusElement(authStatus, formatFirebaseAuthError(error), "error");
+        setStatusElement(authStatus, await resolveFirebaseAuthError(runtime, error), "error");
       }
     });
   }
@@ -2010,7 +2050,7 @@ async function initFirebaseAuthAndAccount() {
         lastVerificationSentAt = Date.now();
         setStatusElement(accountStatus, `Verification link sent to ${currentFirebaseUser.email}.`, "success");
       } catch (error) {
-        setStatusElement(accountStatus, formatFirebaseAuthError(error), "error");
+        setStatusElement(accountStatus, await resolveFirebaseAuthError(runtime, error), "error");
       } finally {
         verifyEmailBtn.disabled = false;
       }
@@ -2033,7 +2073,7 @@ async function initFirebaseAuthAndAccount() {
           setStatusElement(accountStatus, "Not verified yet. Open the link sent to your email and try again.", "error");
         }
       } catch (error) {
-        setStatusElement(accountStatus, formatFirebaseAuthError(error), "error");
+        setStatusElement(accountStatus, await resolveFirebaseAuthError(runtime, error), "error");
       } finally {
         verifyRefreshBtn.disabled = false;
       }
