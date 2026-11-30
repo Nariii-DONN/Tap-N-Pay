@@ -151,9 +151,28 @@ function buildFirebaseRuntimeFromGlobal(fb, cfg) {
 
   if (cfg.appCheckSiteKey && !appCheckActivated && typeof fb.appCheck === "function") {
     try {
-      fb.appCheck(app).activate(cfg.appCheckSiteKey, true);
+      const providerMode = String(cfg.appCheckProvider || "v3").trim().toLowerCase();
+      const provider =
+        providerMode === "enterprise" && typeof fb.appCheck.ReCaptchaEnterpriseProvider === "function"
+          ? new fb.appCheck.ReCaptchaEnterpriseProvider(cfg.appCheckSiteKey)
+          : (typeof fb.appCheck.ReCaptchaV3Provider === "function"
+              ? new fb.appCheck.ReCaptchaV3Provider(cfg.appCheckSiteKey)
+              : cfg.appCheckSiteKey);
+      const appCheck = fb.appCheck(app);
+      appCheck.activate(provider, true);
+      if (typeof appCheck.onTokenChanged === "function") {
+        appCheck.onTokenChanged(
+          () => {
+            buildFirebaseRuntimeFromGlobal.lastAppCheckError = null;
+          },
+          (err) => {
+            buildFirebaseRuntimeFromGlobal.lastAppCheckError = err || null;
+          }
+        );
+      }
       appCheckActivated = true;
-    } catch {
+    } catch (err) {
+      buildFirebaseRuntimeFromGlobal.lastAppCheckError = err || null;
       // Ignore App Check initialization warnings in unsupported/local environments.
     }
   }
@@ -1367,7 +1386,7 @@ function formatFirebaseAuthError(error) {
     return `Requests from${host || " this domain"} are blocked by Google Cloud API key referrer restrictions.`;
   }
   if (code.startsWith("appCheck/")) {
-    return `App Check verification failed (${code}). Confirm your reCAPTCHA v3 domains and Firebase App Check setup.`;
+    return `App Check verification failed (${code}). Confirm your reCAPTCHA Enterprise/v3 domains and Firebase App Check setup.`;
   }
   const map = {
     "app/file-protocol": "Firebase Authentication requires an http:// or https:// server (not a local file:// URL).",
@@ -1388,14 +1407,23 @@ function formatFirebaseAuthError(error) {
     "auth/popup-blocked": "Popup was blocked by your browser. Please allow popups or sign in with email.",
     "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase Authentication.",
     "auth/unauthorized-domain": `This domain${host} is not added under Firebase Authentication Authorized Domains.`,
-    "auth/firebase-app-check-token-is-invalid": `App Check token was rejected${host}. Make sure firebase-config.js has the reCAPTCHA v3 site key and this domain is allowed.`,
-    "auth/app-check-token-is-invalid": `App Check token was rejected${host}. Make sure firebase-config.js has the reCAPTCHA v3 site key and this domain is allowed.`,
+    "auth/firebase-app-check-token-is-invalid": `App Check token was rejected${host}. Make sure firebase-config.js matches your Firebase App Check provider (reCAPTCHA Enterprise/v3) and this domain is allowed.`,
+    "auth/app-check-token-is-invalid": `App Check token was rejected${host}. Make sure firebase-config.js matches your Firebase App Check provider (reCAPTCHA Enterprise/v3) and this domain is allowed.`,
     "auth/api-key-not-valid": "Firebase API key is invalid or blocked for Identity Toolkit in Google Cloud Console.",
     "auth/api-key-not-valid.-please-pass-a-valid-api-key.": "Firebase API key is invalid or blocked for Identity Toolkit in Google Cloud Console.",
     "auth/internal-error": `Authentication error${host}. Check Firebase Authorized Domains, API key restrictions, and App Check.`,
     "auth/network-request-failed": "Network error connecting to Firebase. Please check your connection."
   };
+  const normalizedCode = code.replace(/\.+$/, "");
+  if (normalizedCode === "auth/internal-error") {
+    const acErr = buildFirebaseRuntimeFromGlobal.lastAppCheckError;
+    if (acErr) {
+      const acCode = acErr.code || "appCheck/error";
+      return `Authentication blocked by Firebase App Check${host} (${acCode}). Verify your reCAPTCHA key and App Check provider settings.`;
+    }
+  }
   if (map[code]) return map[code];
+  if (map[normalizedCode]) return map[normalizedCode];
   return code
     ? `Could not complete authentication (${code}). Please verify your details and try again.`
     : "Could not complete authentication. Please verify your details and try again.";
